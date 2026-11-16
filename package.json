@@ -1,0 +1,18 @@
+{
+  "name": "health-shop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Health products e-commerce store: React + TypeScript + Vite frontend, Node.js + Express API, MySQL",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "setup:db": "npm --prefix backend run setup",
+    "create-admin": "npm --prefix backend run create-admin --",
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start",
+    "test": "npm --prefix backend test",
+    "test:unit": "npm --prefix backend run test:unit",
+    "test:ui": "npm --prefix e2e install && npm --prefix e2e test"
+  }
+}

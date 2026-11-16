@@ -1,0 +1,251 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../api/client';
+import type { Category } from '../api/types';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useWishlist } from '../context/WishlistContext';
+import { STORE } from '../lib/format';
+import CartDrawer from './CartDrawer';
+import { BagIcon, CloseIcon, HeartIcon, LeafIcon, MenuIcon, PhoneIcon, SearchIcon, ShieldIcon, TruckIcon, UserIcon } from './Icons';
+import { PageLoader } from './ui';
+
+function useCategories() {
+  const [cats, setCats] = useState<Category[]>([]);
+  useEffect(() => {
+    api.get<{ categories: Category[] }>('/categories').then((r) => setCats(r.categories)).catch(() => setCats([]));
+  }, []);
+  return cats;
+}
+
+function Header({ categories }: { categories: Category[] }) {
+  const { user, isStaff } = useAuth();
+  const cart = useCart();
+  const wishlist = useWishlist();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setSearchOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const term = q.trim();
+    navigate(term ? `/shop?q=${encodeURIComponent(term)}` : '/shop');
+  };
+
+  return (
+    <>
+      <div className="announcement">
+        <TruckIcon size={16} /> Delivery to all 47 counties · Pay with M-Pesa or cash on delivery
+      </div>
+      <header className={`site-header ${scrolled ? 'scrolled' : ''}`}>
+        <div className="container header-inner">
+          <button className="icon-btn mobile-only" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+            <MenuIcon />
+          </button>
+          <Link to="/" className="logo" aria-label={`${STORE.name} home`}>
+            <span className="logo-mark">
+              <LeafIcon size={18} />
+            </span>
+            <span>{STORE.name}</span>
+          </Link>
+          <nav className="main-nav desktop-only" aria-label="Main">
+            <NavLink to="/shop" end>
+              Shop all
+            </NavLink>
+            {categories.slice(0, 4).map((c) => (
+              <NavLink key={c.id} to={`/shop/${c.slug}`}>
+                {c.name}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <button className="icon-btn" onClick={() => setSearchOpen((s) => !s)} aria-label="Search" aria-expanded={searchOpen}>
+              <SearchIcon />
+            </button>
+            {isStaff && (
+              <Link to="/admin" className="admin-pill desktop-only">
+                Admin
+              </Link>
+            )}
+            <Link to={user ? '/account' : '/login'} className="icon-btn" aria-label={user ? 'My account' : 'Sign in'}>
+              <UserIcon />
+            </Link>
+            <Link to="/wishlist" className="icon-btn has-count desktop-only" aria-label="Wishlist">
+              <HeartIcon />
+              {wishlist.items.length > 0 && <span className="count">{wishlist.items.length}</span>}
+            </Link>
+            <button className="icon-btn has-count" onClick={cart.open} aria-label={`Bag, ${cart.count} items`}>
+              <BagIcon />
+              {cart.count > 0 && <span className="count">{cart.count}</span>}
+            </button>
+          </div>
+        </div>
+        <div className={`search-bar ${searchOpen ? 'open' : ''}`}>
+          <form className="container search-form" onSubmit={submit} role="search">
+            <SearchIcon size={20} />
+            <input
+              type="search"
+              placeholder="Search vitamins, skincare, herbal teas…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="Search products"
+              autoFocus={searchOpen}
+              maxLength={100}
+            />
+            <button className="btn btn-primary btn-sm" type="submit">
+              Search
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <div className={`drawer-backdrop ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
+      <aside className={`drawer drawer-left ${menuOpen ? 'open' : ''}`} aria-label="Menu" aria-hidden={!menuOpen}>
+        <div className="drawer-head">
+          <Link to="/" className="logo">
+            <span className="logo-mark">
+              <LeafIcon size={18} />
+            </span>
+            {STORE.name}
+          </Link>
+          <button className="icon-btn" onClick={() => setMenuOpen(false)} aria-label="Close menu">
+            <CloseIcon />
+          </button>
+        </div>
+        <nav className="mobile-nav drawer-body">
+          <NavLink to="/shop" end>
+            Shop all
+          </NavLink>
+          {categories.map((c) => (
+            <NavLink key={c.id} to={`/shop/${c.slug}`}>
+              {c.name}
+            </NavLink>
+          ))}
+          <hr />
+          <NavLink to="/wishlist">Wishlist</NavLink>
+          <NavLink to={user ? '/account' : '/login'}>{user ? 'My account' : 'Sign in / Register'}</NavLink>
+          {user && <NavLink to="/account/orders">My orders</NavLink>}
+          {isStaff && <NavLink to="/admin">Admin dashboard</NavLink>}
+          <NavLink to="/delivery">Delivery & returns</NavLink>
+        </nav>
+      </aside>
+    </>
+  );
+}
+
+function Footer({ categories }: { categories: Category[] }) {
+  return (
+    <footer className="site-footer">
+      <div className="container trust-row">
+        <div>
+          <TruckIcon />
+          <div>
+            <strong>Kenya-wide delivery</strong>
+            <span>All 47 counties</span>
+          </div>
+        </div>
+        <div>
+          <PhoneIcon />
+          <div>
+            <strong>M-Pesa & cash on delivery</strong>
+            <span>Pay the way that suits you</span>
+          </div>
+        </div>
+        <div>
+          <ShieldIcon />
+          <div>
+            <strong>Secure checkout</strong>
+            <span>Your details stay private</span>
+          </div>
+        </div>
+      </div>
+      <div className="container footer-grid">
+        <div>
+          <Link to="/" className="logo logo-light">
+            <span className="logo-mark">
+              <LeafIcon size={18} />
+            </span>
+            {STORE.name}
+          </Link>
+          <p className="footer-tagline">{STORE.tagline}</p>
+          {STORE.phone && <p>Call / WhatsApp: {STORE.phone}</p>}
+          {STORE.email && <p>{STORE.email}</p>}
+        </div>
+        <div>
+          <h4>Shop</h4>
+          <Link to="/shop">All products</Link>
+          {categories.map((c) => (
+            <Link key={c.id} to={`/shop/${c.slug}`}>
+              {c.name}
+            </Link>
+          ))}
+        </div>
+        <div>
+          <h4>Help</h4>
+          <Link to="/delivery">Delivery & returns</Link>
+          <Link to="/account/orders">Track an order</Link>
+          <Link to="/account">My account</Link>
+        </div>
+      </div>
+      <div className="container footer-bottom">
+        <span>
+          © {new Date().getFullYear()} {STORE.name}. Prices in KES.
+        </span>
+        <span className="muted">Product information is provided by manufacturers. Consult a qualified health professional before use.</span>
+      </div>
+    </footer>
+  );
+}
+
+export function StoreLayout() {
+  const categories = useCategories();
+  const location = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+  return (
+    <div className="site">
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <Header categories={categories} />
+      <main id="main" className="site-main">
+        <Outlet />
+      </main>
+      <Footer categories={categories} />
+      <CartDrawer />
+    </div>
+  );
+}
+
+export function RequireAuth() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <PageLoader />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  return <Outlet />;
+}
+
+export function RequireStaff() {
+  const { user, loading, isStaff } = useAuth();
+  const location = useLocation();
+  if (loading) return <PageLoader />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!isStaff) return <Navigate to="/" replace />;
+  return <Outlet />;
+}

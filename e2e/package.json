@@ -1,0 +1,7 @@
+{
+  "name": "health-shop-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node ui-flow.mjs" },
+  "devDependencies": { "playwright-core": "1.49.1" }
+}
