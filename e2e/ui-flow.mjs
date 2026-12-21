@@ -25,7 +25,7 @@ try {
   // ---------- Customer journey (mobile viewport) ----------
   const page = await newPage({ width: 390, height: 844 });
   await page.goto(BASE + '/');
-  await page.getByRole('heading', { name: /Feel your best/ }).waitFor();
+  await page.getByRole('heading', { name: /A better You/ }).waitFor();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 0) throw new Error(`horizontal overflow on mobile: ${overflow}px`);
   step('home renders on mobile, no horizontal overflow');

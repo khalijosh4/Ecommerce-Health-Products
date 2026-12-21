@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BoxIcon, CashIcon, ChartIcon, CloseIcon, GridIcon, LeafIcon, ListIcon, LogoutIcon, MapIcon, MenuIcon, ReceiptIcon, StoreIcon, TagIcon, UsersIcon } from '../components/Icons';
+import { BoxIcon, CashIcon, ChartIcon, CloseIcon, GridIcon, ListIcon, LogoutIcon, MapIcon, MenuIcon, ReceiptIcon, StoreIcon, TagIcon, UsersIcon } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
 import { STORE } from '../lib/format';
 
@@ -30,9 +30,7 @@ export default function AdminLayout() {
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
         <div className="admin-brand">
           <Link to="/admin" className="logo logo-light">
-            <span className="logo-mark">
-              <LeafIcon size={16} />
-            </span>
+            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
             {STORE.name}
           </Link>
           <button className="icon-btn mobile-only light" onClick={() => setOpen(false)} aria-label="Close menu">

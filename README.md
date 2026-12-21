@@ -1,4 +1,4 @@
-# Health Shop — e-commerce store for health products
+# Mzima Wellness — e-commerce store for health products
 
 An online store for supplements & vitamins, skincare & beauty, herbal & natural products and general wellness, with Kenya-wide delivery, M-Pesa (Daraja STK Push) and cash-on-delivery payments, and a protected admin area.
 

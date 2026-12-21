@@ -7,7 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { STORE } from '../lib/format';
 import CartDrawer from './CartDrawer';
-import { BagIcon, CloseIcon, HeartIcon, LeafIcon, MenuIcon, PhoneIcon, SearchIcon, ShieldIcon, TruckIcon, UserIcon } from './Icons';
+import { BagIcon, CloseIcon, HeartIcon, MenuIcon, PhoneIcon, SearchIcon, ShieldIcon, TruckIcon, UserIcon } from './Icons';
 import { PageLoader } from './ui';
 
 function useCategories() {
@@ -58,9 +58,7 @@ function Header({ categories }: { categories: Category[] }) {
             <MenuIcon />
           </button>
           <Link to="/" className="logo" aria-label={`${STORE.name} home`}>
-            <span className="logo-mark">
-              <LeafIcon size={18} />
-            </span>
+            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
             <span>{STORE.name}</span>
           </Link>
           <nav className="main-nav desktop-only" aria-label="Main">
@@ -118,9 +116,7 @@ function Header({ categories }: { categories: Category[] }) {
       <aside className={`drawer drawer-left ${menuOpen ? 'open' : ''}`} aria-label="Menu" aria-hidden={!menuOpen}>
         <div className="drawer-head">
           <Link to="/" className="logo">
-            <span className="logo-mark">
-              <LeafIcon size={18} />
-            </span>
+            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
             {STORE.name}
           </Link>
           <button className="icon-btn" onClick={() => setMenuOpen(false)} aria-label="Close menu">
@@ -177,9 +173,7 @@ function Footer({ categories }: { categories: Category[] }) {
       <div className="container footer-grid">
         <div>
           <Link to="/" className="logo logo-light">
-            <span className="logo-mark">
-              <LeafIcon size={18} />
-            </span>
+            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
             {STORE.name}
           </Link>
           <p className="footer-tagline">{STORE.tagline}</p>

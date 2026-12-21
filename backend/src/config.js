@@ -46,7 +46,7 @@ export const config = {
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   store: {
-    name: process.env.STORE_NAME || 'Health Shop',
+    name: process.env.STORE_NAME || 'Mzima Wellness',
     email: process.env.STORE_EMAIL || '',
     phone: process.env.STORE_PHONE || '',
     freeDeliveryThreshold: Number(process.env.FREE_DELIVERY_THRESHOLD || 0),

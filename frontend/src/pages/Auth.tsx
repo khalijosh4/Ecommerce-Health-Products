@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/client';
-import { LeafIcon } from '../components/Icons';
+// logo image used from public assets
 import { TextInput } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -19,9 +19,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
     <div className="auth-page">
       <div className="auth-card card">
         <div className="auth-head">
-          <span className="logo-mark big">
-            <LeafIcon size={24} />
-          </span>
+          <img src="/mzima-wellness-logo.jfif" alt={STORE.name} className="logo-img big" />
           <h1>{title}</h1>
           <p className="muted">{subtitle}</p>
         </div>

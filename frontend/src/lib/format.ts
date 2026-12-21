@@ -23,7 +23,7 @@ export function formatPhone(p: string | null | undefined): string {
 }
 
 export const STORE = {
-  name: import.meta.env.VITE_STORE_NAME || 'Health Shop',
+  name: import.meta.env.VITE_STORE_NAME || 'Mzima Wellness',
   tagline: import.meta.env.VITE_STORE_TAGLINE || 'Everyday wellness, delivered across Kenya',
   phone: import.meta.env.VITE_STORE_PHONE || '',
   email: import.meta.env.VITE_STORE_EMAIL || '',

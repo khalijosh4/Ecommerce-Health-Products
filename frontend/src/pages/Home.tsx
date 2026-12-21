@@ -34,12 +34,12 @@ export default function Home() {
               <LeafIcon size={16} /> Wellness essentials
             </span>
             <h1>
-              Feel your best,
+              A better You,
               <br />
               <em>every day.</em>
             </h1>
             <p className="hero-lead">
-              Supplements, skincare, herbal and everyday wellness products — carefully selected and delivered to your door anywhere in Kenya.
+            Afya Yako, Uzuri Wako!
             </p>
             <div className="hero-ctas">
               <Link to="/shop" className="btn btn-primary btn-lg">
