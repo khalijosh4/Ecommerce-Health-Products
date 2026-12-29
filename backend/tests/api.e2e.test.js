@@ -1,11 +1,11 @@
 // End-to-end API tests. Run against a running API connected to a TEST database
 // (seeded with `npm run setup`) with MPESA_SIMULATE=true:
-//   API_URL=http://localhost:4000 ADMIN_EMAIL=... ADMIN_PASSWORD=... MPESA_CALLBACK_TOKEN=... npm test
+//   API_URL=http://localhost:3000 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm test
 // These tests create users and orders; never point them at production.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-const API = (process.env.API_URL || 'http://localhost:4000') + '/api';
+const API = (process.env.API_URL || 'http://localhost:3000') + '/api';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
@@ -158,16 +158,11 @@ test('M-Pesa (simulated) payment confirms order', async () => {
   assert.equal(again.status, 400);
 });
 
-test('M-Pesa callback rejects bad token and unknown checkout ids', async () => {
-  const bad = await anon('POST', '/payments/mpesa/callback/wrong-token', { Body: { stkCallback: {} } });
-  assert.equal(bad.status, 403);
-  if (process.env.MPESA_CALLBACK_TOKEN) {
-    const unknown = await anon('POST', `/payments/mpesa/callback/${process.env.MPESA_CALLBACK_TOKEN}`, {
-      Body: { stkCallback: { CheckoutRequestID: 'ws_CO_UNKNOWN', ResultCode: 1, ResultDesc: 'x' } },
-    });
-    assert.equal(unknown.status, 200);
-    assert.equal(unknown.data.ResultCode, 0);
-  }
+test('Tranzit webhook rejects unsigned requests; the Daraja callback is gone', async () => {
+  const bad = await anon('POST', '/webhooks/tranzit', { event: 'payment.paid', data: { id: 'STK-UNKNOWN', status: 'paid' } });
+  assert.equal(bad.status, 401);
+  const old = await anon('POST', '/payments/mpesa/callback/any-token', { Body: { stkCallback: {} } });
+  assert.equal(old.status, 404);
 });
 
 test('admin: product CRUD, stock adjust, order workflow, reports, audit log', async () => {
