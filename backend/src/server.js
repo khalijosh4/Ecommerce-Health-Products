@@ -1,4 +1,4 @@
-import { config, mpesaConfigured } from './config.js';
+import { config, tranzitConfigured, tranzitTestMode } from './config.js';
 import { createApp } from './app.js';
 import { pool, withTransaction } from './db.js';
 import { restockOrder } from './services/orders.js';
@@ -43,7 +43,13 @@ async function expireUnpaidOrders() {
 const app = createApp();
 const server = app.listen(config.port, () => {
   console.log(`API listening on http://localhost:${config.port} (${config.nodeEnv})`);
-  if (mpesaConfigured()) console.log(`M-Pesa: ${config.mpesa.env} mode`);
+  if (tranzitConfigured()) {
+    console.log(`M-Pesa: Tranzit, ${tranzitTestMode() ? 'TEST' : 'live'} token`);
+    if (tranzitTestMode() && config.isProduction)
+      console.warn('WARNING: test Tranzit token in production – orders are marked paid without any money moving.');
+    if (!config.tranzit.webhookSecret)
+      console.warn('TRANZIT_WEBHOOK_SECRET is not set – webhooks are rejected; results only arrive while the customer keeps the page open.');
+  } else if (config.tranzit.apiToken) console.warn('M-Pesa: TRANZIT_API_TOKEN is set but the receiver is incomplete – set TRANZIT_RECEIVER_ID, or TRANZIT_RECEIVER_TYPE and its details');
   else if (config.mpesa.simulate) console.log('M-Pesa: NOT configured – SIMULATION mode (development only)');
   else console.log('M-Pesa: NOT configured – customers can only use cash on delivery');
 });

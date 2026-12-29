@@ -1,9 +1,9 @@
 import { chromium } from 'playwright-core';
 
 // Browser end-to-end test. Needs a running store (TEST database, seeded, MPESA_SIMULATE=true).
-//   BASE_URL=http://localhost:4000 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm test
+//   BASE_URL=http://localhost:3000 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm test
 // Uses an installed Microsoft Edge (BROWSER_CHANNEL=chrome to use Chrome instead).
-const BASE = process.env.BASE_URL || 'http://localhost:4000';
+const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 if (!ADMIN_EMAIL || !ADMIN_PASSWORD) { console.error('Set ADMIN_EMAIL and ADMIN_PASSWORD'); process.exit(1); }

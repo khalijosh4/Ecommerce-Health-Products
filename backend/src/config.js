@@ -25,7 +25,8 @@ if (jwtSecret.length < 32) {
 export const config = {
   nodeEnv,
   isProduction,
-  port: Number(process.env.PORT || 4010),
+  // Fixed on purpose: a PORT variable in the environment is ignored.
+  port: 3000,
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:6060')
     .split(',')
     .map((s) => s.trim())
@@ -52,15 +53,7 @@ export const config = {
     freeDeliveryThreshold: Number(process.env.FREE_DELIVERY_THRESHOLD || 0),
   },
   mpesa: {
-    env: (process.env.MPESA_ENV || 'sandbox').toLowerCase(),
-    consumerKey: process.env.MPESA_CONSUMER_KEY || '',
-    consumerSecret: process.env.MPESA_CONSUMER_SECRET || '',
-    shortcode: process.env.MPESA_SHORTCODE || '',
-    passkey: process.env.MPESA_PASSKEY || '',
-    transactionType: process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline',
-    callbackBaseUrl: (process.env.MPESA_CALLBACK_BASE_URL || '').replace(/\/+$/, ''),
-    callbackToken: process.env.MPESA_CALLBACK_TOKEN || '',
-    // Dev-only: lets you complete an M-Pesa checkout locally without Daraja credentials.
+    // Dev-only: lets you complete an M-Pesa checkout locally without a Tranzit token.
     // Hard-disabled when NODE_ENV=production.
     simulate: !isProduction && bool('MPESA_SIMULATE', false),
   },
@@ -76,15 +69,9 @@ export const config = {
     receiverName: process.env.TRANZIT_RECEIVER_NAME || '',
     accountReference: process.env.TRANZIT_ACCOUNT_REFERENCE || '',
   },
-  mpesaGateway: (process.env.MPESA_GATEWAY || 'daraja').toLowerCase(),
 };
 
-export function mpesaConfigured() {
-  if (config.mpesaGateway === 'tranzit') return tranzitConfigured();
-  const m = config.mpesa;
-  return Boolean(m.consumerKey && m.consumerSecret && m.shortcode && m.passkey && m.callbackBaseUrl && m.callbackToken);
-}
-
+/** True when there is a token and a complete receiver to send the money to. */
 export function tranzitConfigured() {
   const t = config.tranzit;
   if (!t.apiToken) return false;
@@ -93,4 +80,9 @@ export function tranzitConfigured() {
   if (t.receiverType === 'paybill') return Boolean(t.receiverNumber);
   if (t.receiverType === 'bank') return Boolean((t.receiverBank || t.receiverNumber) && t.receiverAccountNumber);
   return false;
+}
+
+/** Test tokens never charge anybody: most prompts are simply reported as paid. */
+export function tranzitTestMode() {
+  return config.tranzit.apiToken.startsWith('tzs_test_');
 }

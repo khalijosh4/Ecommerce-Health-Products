@@ -1,4 +1,4 @@
-﻿-- Password reset tokens (single-use, short-lived). The raw token is emailed to the user;
+-- Password reset tokens (single-use, short-lived). The raw token is emailed to the user;
 -- only its SHA-256 hash is stored.
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
