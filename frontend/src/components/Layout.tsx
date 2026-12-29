@@ -7,7 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { STORE } from '../lib/format';
 import CartDrawer from './CartDrawer';
-import { BagIcon, CloseIcon, HeartIcon, MenuIcon, PhoneIcon, SearchIcon, ShieldIcon, TruckIcon, UserIcon } from './Icons';
+import { BagIcon, CloseIcon, FacebookIcon, HeartIcon, MenuIcon, PhoneIcon, SearchIcon, ShieldIcon, TikTokIcon, TruckIcon, UserIcon, XIcon, YouTubeIcon } from './Icons';
 import { PageLoader } from './ui';
 
 function useCategories() {
@@ -49,8 +49,17 @@ function Header({ categories }: { categories: Category[] }) {
 
   return (
     <>
-      <div className="announcement">
-        <TruckIcon size={16} /> Delivery to all 47 counties · Pay with M-Pesa or cash on delivery
+      <div className="announcement" aria-label="Store announcement">
+        <div className="announcement-track">
+          <span className="announcement-item">
+            <TruckIcon size={16} />Delivery  is done Countrywide ·  &nbsp;&nbsp;&nbsp; Feel Better. Look Better. Live Better.
+
+          </span>
+          <span className="announcement-item" aria-hidden="true">
+            <TruckIcon size={16} /> Delivery is done Countrywide ·  &nbsp;&nbsp;&nbsp; Feel Better. Look Better. Live Better.
+
+          </span>
+        </div>
       </div>
       <header className={`site-header ${scrolled ? 'scrolled' : ''}`}>
         <div className="container header-inner">
@@ -58,8 +67,7 @@ function Header({ categories }: { categories: Category[] }) {
             <MenuIcon />
           </button>
           <Link to="/" className="logo" aria-label={`${STORE.name} home`}>
-            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
-            <span>{STORE.name}</span>
+            <img src="/mzima-logo.jfif" alt={STORE.name} className="logo-img" />
           </Link>
           <nav className="main-nav desktop-only" aria-label="Main">
             <NavLink to="/shop" end>
@@ -115,9 +123,8 @@ function Header({ categories }: { categories: Category[] }) {
       <div className={`drawer-backdrop ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
       <aside className={`drawer drawer-left ${menuOpen ? 'open' : ''}`} aria-label="Menu" aria-hidden={!menuOpen}>
         <div className="drawer-head">
-          <Link to="/" className="logo">
-            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
-            {STORE.name}
+          <Link to="/" className="logo" aria-label={`${STORE.name} home`}>
+            <img src="/mzima-logo.jfif" alt={STORE.name} className="logo-img" />
           </Link>
           <button className="icon-btn" onClick={() => setMenuOpen(false)} aria-label="Close menu">
             <CloseIcon />
@@ -143,6 +150,13 @@ function Header({ categories }: { categories: Category[] }) {
     </>
   );
 }
+
+const SOCIAL_LINKS = [
+  { name: 'Facebook', href: 'https://www.facebook.com/stephen.gachoki.3', className: 'social-facebook', Icon: FacebookIcon },
+  { name: 'X', href: 'https://x.com/SteveBlessing1', className: 'social-x', Icon: XIcon },
+  { name: 'TikTok', href: 'https://vt.tiktok.com/ZSGvkBq7C/', className: 'social-tiktok', Icon: TikTokIcon },
+  { name: 'YouTube', href: 'https://youtube.com/@steveblessingworshiper6040?si=BB7XShUZ-asYbjid', className: 'social-youtube', Icon: YouTubeIcon },
+] as const;
 
 function Footer({ categories }: { categories: Category[] }) {
   return (
@@ -172,13 +186,29 @@ function Footer({ categories }: { categories: Category[] }) {
       </div>
       <div className="container footer-grid">
         <div>
-          <Link to="/" className="logo logo-light">
-            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
-            {STORE.name}
+          <Link to="/" className="logo logo-light" aria-label={`${STORE.name} home`}>
+            <img src="/mzima-logo.jfif" alt={STORE.name} className="logo-img" />
           </Link>
           <p className="footer-tagline">{STORE.tagline}</p>
           {STORE.phone && <p>Call / WhatsApp: {STORE.phone}</p>}
           {STORE.email && <p>{STORE.email}</p>}
+          <div className="footer-social">
+            <span className="footer-social-label">Follow us</span>
+            <div className="social-links">
+              {SOCIAL_LINKS.map(({ name, href, className, Icon }) => (
+                <a
+                  key={name}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={name}
+                  className={`social-link ${className}`}
+                >
+                  <Icon size={18} />
+                </a>
+              ))}
+            </div>
+          </div>
         </div>
         <div>
           <h4>Shop</h4>

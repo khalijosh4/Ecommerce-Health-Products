@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Address, OrderDetail as Order, OrderSummary, User } from '../api/types';
@@ -465,6 +465,8 @@ export function Receipt() {
   const { orderNumber } = useParams();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const receiptRef = useRef<HTMLElement>(null);
   useDocumentTitle(order ? `Receipt ${order.orderNumber}` : 'Receipt');
 
   useEffect(() => {
@@ -478,20 +480,49 @@ export function Receipt() {
   if (!order) return <PageLoader />;
   const receipt = order.payments.find((p) => p.status === 'paid');
 
+  const downloadPdf = async () => {
+    if (!receiptRef.current) return;
+    setDownloading(true);
+    try {
+      const mod = await import('html2pdf.js');
+      const html2pdf = (mod.default ?? mod) as any;
+      await html2pdf()
+        .set({
+          margin: 10,
+          filename: `${order.orderNumber}-receipt.pdf`,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+        })
+        .from(receiptRef.current)
+        .save();
+    } catch {
+      window.print();
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="container section receipt-page">
       <div className="no-print form-actions">
         <Link to={`/account/orders/${order.orderNumber}`} className="btn btn-ghost btn-sm">
           ← Back to order
         </Link>
-        <button className="btn btn-primary btn-sm" onClick={() => window.print()}>
-          <PrinterIcon size={18} /> Print / Save as PDF
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-outline btn-sm" onClick={() => window.print()}>
+            <PrinterIcon size={18} /> Print
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={downloadPdf} disabled={downloading}>
+            <PrinterIcon size={18} /> {downloading ? 'Downloading…' : 'Download PDF'}
+          </button>
+        </div>
       </div>
-      <article className="receipt card">
+      <article className="receipt card" ref={receiptRef}>
         <header className="receipt-head">
           <div>
-            <h1>{STORE.name}</h1>
+            <img src="/mzima-logo.jfif" alt={STORE.name} className="receipt-logo" />
             {STORE.phone && <div>{STORE.phone}</div>}
             {STORE.email && <div>{STORE.email}</div>}
           </div>

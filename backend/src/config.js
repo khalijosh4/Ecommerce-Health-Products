@@ -64,9 +64,33 @@ export const config = {
     // Hard-disabled when NODE_ENV=production.
     simulate: !isProduction && bool('MPESA_SIMULATE', false),
   },
+  tranzit: {
+    apiToken: process.env.TRANZIT_API_TOKEN || '',
+    baseUrl: (process.env.TRANZIT_BASE_URL || 'https://api.tranzitke.app').replace(/\/+$/, ''),
+    webhookSecret: process.env.TRANZIT_WEBHOOK_SECRET || '',
+    receiverId: process.env.TRANZIT_RECEIVER_ID || '',
+    receiverType: process.env.TRANZIT_RECEIVER_TYPE || '',
+    receiverNumber: process.env.TRANZIT_RECEIVER_NUMBER || '',
+    receiverAccountNumber: process.env.TRANZIT_RECEIVER_ACCOUNT_NUMBER || '',
+    receiverBank: process.env.TRANZIT_RECEIVER_BANK || '',
+    receiverName: process.env.TRANZIT_RECEIVER_NAME || '',
+    accountReference: process.env.TRANZIT_ACCOUNT_REFERENCE || '',
+  },
+  mpesaGateway: (process.env.MPESA_GATEWAY || 'daraja').toLowerCase(),
 };
 
 export function mpesaConfigured() {
+  if (config.mpesaGateway === 'tranzit') return tranzitConfigured();
   const m = config.mpesa;
   return Boolean(m.consumerKey && m.consumerSecret && m.shortcode && m.passkey && m.callbackBaseUrl && m.callbackToken);
+}
+
+export function tranzitConfigured() {
+  const t = config.tranzit;
+  if (!t.apiToken) return false;
+  if (t.receiverId) return true;
+  if (t.receiverType === 'till') return Boolean(t.receiverNumber);
+  if (t.receiverType === 'paybill') return Boolean(t.receiverNumber);
+  if (t.receiverType === 'bank') return Boolean((t.receiverBank || t.receiverNumber) && t.receiverAccountNumber);
+  return false;
 }

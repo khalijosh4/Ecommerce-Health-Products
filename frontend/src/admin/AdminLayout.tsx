@@ -29,9 +29,8 @@ export default function AdminLayout() {
     <div className="admin">
       <aside className={`admin-sidebar ${open ? 'open' : ''}`}>
         <div className="admin-brand">
-          <Link to="/admin" className="logo logo-light">
-            <img src="/mzima-wellness-logo.jfif" alt="" className="logo-img" />
-            {STORE.name}
+          <Link to="/admin" className="logo logo-light" aria-label={`${STORE.name} admin`}>
+            <img src="/mzima-logo.jfif" alt={STORE.name} className="logo-img" />
           </Link>
           <button className="icon-btn mobile-only light" onClick={() => setOpen(false)} aria-label="Close menu">
             <CloseIcon />

@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { RequireAuth, RequireStaff, StoreLayout } from './components/Layout';
 import { PageLoader } from './components/ui';
 import { AccountLayout, Addresses, OrderDetail, Orders, Profile, Receipt } from './pages/Account';
-import { Login, Register } from './pages/Auth';
+import { ForgotPassword, Login, Register, ResetPassword } from './pages/Auth';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Home from './pages/Home';
@@ -40,6 +40,8 @@ export default function App() {
           <Route path="wishlist" element={<Wishlist />} />
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />
+          <Route path="forgot-password" element={<ForgotPassword />} />
+          <Route path="reset-password" element={<ResetPassword />} />
           <Route path="delivery" element={<DeliveryInfo />} />
           <Route element={<RequireAuth />}>
             <Route path="checkout" element={<Checkout />} />

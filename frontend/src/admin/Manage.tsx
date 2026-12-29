@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Category, County, OrderSummary, Pagination as PageInfo, Role } from '../api/types';
 import { EmptyState, ErrorState, Modal, PageLoader, Pagination, StatusBadge, TextArea, TextInput } from '../components/ui';
@@ -173,6 +173,7 @@ export function Customers() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<{ customers: CustomerRow[]; pagination: PageInfo } | null>(null);
   const [error, setError] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
   const q = params.get('q') || '';
   const role = params.get('role') || '';
   const page = Number(params.get('page') || 1);
@@ -195,7 +196,12 @@ export function Customers() {
 
   return (
     <div className="stack">
-      <h1 className="admin-title">Customers</h1>
+      <div className="row-between">
+        <h1 className="admin-title">Customers</h1>
+        <button className="btn btn-primary" onClick={() => setShowCreate(true)}>
+          + Add user
+        </button>
+      </div>
       <div className="admin-filters">
         <form
           onSubmit={(e) => {
@@ -257,6 +263,15 @@ export function Customers() {
         </section>
       )}
       {data && <Pagination page={data.pagination.page} pages={data.pagination.pages} onChange={(p) => update('page', String(p))} />}
+      {showCreate && (
+        <CreateUserModal
+          onClose={() => setShowCreate(false)}
+          onSaved={() => {
+            setShowCreate(false);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -267,12 +282,131 @@ interface CustomerDetailData {
   addresses: { id: number; label: string | null; recipientName: string; phone: string; county: string; town: string; street: string }[];
 }
 
+function CreateUserModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    password: '',
+    role: 'admin' as Role,
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm({ ...form, [k]: e.target.value });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    setFormError('');
+    try {
+      await api.post('/admin/customers', form);
+      toast.success('User created');
+      onSaved();
+    } catch (err) {
+      if (err instanceof ApiError && err.fields.length) setErrors(err.fieldMap());
+      else setFormError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Create user" onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        {formError && <div className="alert alert-error">{formError}</div>}
+        <div className="form-row">
+          <TextInput label="First name" value={form.firstName} error={errors.firstName} onChange={set('firstName')} />
+          <TextInput label="Last name" value={form.lastName} error={errors.lastName} onChange={set('lastName')} />
+        </div>
+        <TextInput label="Email" type="email" value={form.email} error={errors.email} onChange={set('email')} />
+        <TextInput label="Phone (optional)" type="tel" placeholder="0712 345 678" value={form.phone} error={errors.phone} onChange={set('phone')} />
+        <label className="field">
+          <span className="field-label">Role</span>
+          <select className="input" value={form.role} onChange={set('role')}>
+            <option value="admin">Admin</option>
+            <option value="staff">Staff</option>
+            <option value="customer">Customer</option>
+          </select>
+          {errors.role && <span className="field-error">{errors.role}</span>}
+        </label>
+        <TextInput
+          label="Temporary password"
+          type="password"
+          autoComplete="new-password"
+          hint="At least 8 characters, with a letter and a number. Share it securely with the user."
+          value={form.password}
+          error={errors.password}
+          onChange={set('password')}
+        />
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={busy}>
+            {busy ? 'Creating…' : 'Create user'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ResetUserPasswordModal({ userId, name, onClose }: { userId: number; name: string; onClose: () => void }) {
+  const toast = useToast();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (password !== confirm) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.put(`/admin/customers/${userId}/password`, { password });
+      toast.success('Password reset');
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`Reset password`} onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <p className="muted small">Set a new password for <strong>{name}</strong>. Share it securely with them.</p>
+        {error && <div className="alert alert-error">{error}</div>}
+        <TextInput label="New password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a number." value={password} onChange={(e) => setPassword(e.target.value)} />
+        <TextInput label="Confirm password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function CustomerDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const [data, setData] = useState<CustomerDetailData | null>(null);
   const [error, setError] = useState('');
+  const [showReset, setShowReset] = useState(false);
   useDocumentTitle(data ? `${data.customer.firstName} ${data.customer.lastName}` : 'Customer');
   const load = () =>
     api
@@ -294,6 +428,17 @@ export function CustomerDetail() {
       await api.put(`/admin/customers/${c.id}`, changes);
       toast.success('Account updated');
       load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const removeUser = async () => {
+    if (!window.confirm(`Delete ${c.firstName} ${c.lastName} (${c.email})? This cannot be undone.`)) return;
+    try {
+      await api.del(`/admin/customers/${c.id}`);
+      toast.success('User deleted');
+      navigate('/admin/customers');
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -371,6 +516,12 @@ export function CustomerDetail() {
                 <button className={`btn btn-sm ${c.isActive ? 'btn-outline danger' : 'btn-primary'}`} onClick={() => window.confirm(c.isActive ? 'Disable this account? They will be signed out.' : 'Re-enable this account?') && save({ isActive: !c.isActive })}>
                   {c.isActive ? 'Disable account' : 'Enable account'}
                 </button>
+                <button className="btn btn-sm btn-outline" onClick={() => setShowReset(true)}>
+                  Reset password
+                </button>
+                <button className="btn btn-sm btn-outline danger" onClick={removeUser}>
+                  Delete user
+                </button>
               </div>
             )}
           </section>
@@ -392,6 +543,13 @@ export function CustomerDetail() {
           </section>
         </div>
       </div>
+      {showReset && (
+        <ResetUserPasswordModal
+          userId={c.id}
+          name={`${c.firstName} ${c.lastName}`}
+          onClose={() => setShowReset(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ApiError, errorMessage } from '../api/client';
+import { api, ApiError, errorMessage } from '../api/client';
 // logo image used from public assets
 import { TextInput } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -19,7 +19,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
     <div className="auth-page">
       <div className="auth-card card">
         <div className="auth-head">
-          <img src="/mzima-wellness-logo.jfif" alt={STORE.name} className="logo-img big" />
+          <img src="/mzima-logo.jfif" alt={STORE.name} className="logo-img big" />
           <h1>{title}</h1>
           <p className="muted">{subtitle}</p>
         </div>
@@ -64,6 +64,9 @@ export function Login() {
         {formError && <div className="alert alert-error">{formError}</div>}
         <TextInput label="Email" type="email" autoComplete="email" required value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         <TextInput label="Password" type="password" autoComplete="current-password" required value={form.password} error={errors.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <div style={{ textAlign: 'right', marginTop: -4, marginBottom: 12 }}>
+          <Link to="/forgot-password" className="link-btn small">Forgot password?</Link>
+        </div>
         <button className="btn btn-primary btn-block btn-lg" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
@@ -73,6 +76,126 @@ export function Login() {
         <Link to="/register" state={target ? { from: target } : undefined}>
           Create an account
         </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+export function ForgotPassword() {
+  useDocumentTitle('Forgot password');
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [devResetUrl, setDevResetUrl] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.post<{ message: string; devResetUrl?: string }>('/auth/forgot-password', { email });
+      setDevResetUrl(r.devResetUrl || '');
+      setSent(true);
+      toast.success('If the account exists, reset instructions are ready.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Reset your password" subtitle="Enter your account email and we’ll help you set a new password.">
+      {sent ? (
+        <div className="stack">
+          <div className="alert alert-success">
+            If an account exists for <strong>{email}</strong>, a password reset link has been prepared.
+          </div>
+          {devResetUrl ? (
+            <div className="alert" style={{ wordBreak: 'break-word' }}>
+              <strong>Dev reset link:</strong>{' '}
+              <a href={devResetUrl}>{devResetUrl}</a>
+            </div>
+          ) : (
+            <p className="muted small">
+              If you don’t receive reset instructions, please contact the store admin for help resetting your password.
+            </p>
+          )}
+          <Link to="/login" className="btn btn-primary btn-block">Back to sign in</Link>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="form" noValidate>
+          {error && <div className="alert alert-error">{error}</div>}
+          <TextInput label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button className="btn btn-primary btn-block btn-lg" disabled={busy}>
+            {busy ? 'Sending…' : 'Send reset link'}
+          </button>
+        </form>
+      )}
+      <p className="auth-switch">
+        Remembered it? <Link to="/login">Sign in</Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+export function ResetPassword() {
+  useDocumentTitle('Set new password');
+  const toast = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const [form, setForm] = useState({ password: '', confirm: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!token) {
+    return (
+      <AuthShell title="Reset link missing" subtitle="This password reset link is incomplete.">
+        <div className="stack">
+          <div className="alert alert-error">No reset token was provided.</div>
+          <Link to="/forgot-password" className="btn btn-primary btn-block">Request a new link</Link>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrors({});
+    setFormError('');
+    if (form.password !== form.confirm) {
+      setErrors({ confirm: 'Passwords do not match.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post('/auth/reset-password', { token, password: form.password });
+      toast.success('Password updated. Please sign in.');
+      navigate('/login', { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.fields.length) setErrors(err.fieldMap());
+      setFormError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Set a new password" subtitle="Choose a new password for your account.">
+      <form onSubmit={submit} className="form" noValidate>
+        {formError && <div className="alert alert-error">{formError}</div>}
+        <TextInput label="New password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a number." value={form.password} error={errors.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <TextInput label="Confirm new password" type="password" autoComplete="new-password" value={form.confirm} error={errors.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
+        <button className="btn btn-primary btn-block btn-lg" disabled={busy}>
+          {busy ? 'Updating…' : 'Update password'}
+        </button>
+      </form>
+      <p className="auth-switch">
+        <Link to="/login">Back to sign in</Link>
       </p>
     </AuthShell>
   );

@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { query } from '../db.js';
 import { clearAuthCookie, optionalAuth, requireAuth, setAuthCookie, signToken } from '../middleware/auth.js';
 import { badRequest, conflict, unauthorized } from '../middleware/errors.js';
@@ -117,6 +119,70 @@ router.put('/password', requireAuth, authLimiter, async (req, res) => {
   const hash = await bcrypt.hash(data.newPassword, 12);
   await query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, req.user.id]);
   res.json({ ok: true });
+});
+
+function hashResetToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+router.post('/forgot-password', authLimiter, async (req, res) => {
+  const { email } = z
+    .object({ email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(190) })
+    .parse(req.body);
+
+  // Always return the same message to avoid account enumeration.
+  const generic = { ok: true, message: 'If an account exists for that email, password reset instructions have been prepared.' };
+
+  const [user] = await query('SELECT id, email, is_active FROM users WHERE email = ?', [email]);
+  if (!user || !user.is_active) return res.json(generic);
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashResetToken(token);
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
+  await query('UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [user.id]);
+  await query('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)', [user.id, tokenHash, expiresAt]);
+
+  const base = (config.corsOrigins[0] || 'http://localhost:6060').replace(/\/+$/, '');
+  const resetUrl = `${base}/reset-password?token=${token}`;
+
+  // No mailer is configured in this project; log the link so the store owner/dev can deliver it.
+  console.log(`[password-reset] Reset link for ${user.email}: ${resetUrl}`);
+
+  // In non-production we return the link to make local testing possible.
+  if (!config.isProduction) return res.json({ ...generic, devResetUrl: resetUrl });
+
+  return res.json(generic);
+});
+
+router.post('/reset-password', authLimiter, async (req, res) => {
+  const data = z
+    .object({
+      token: z.string().min(20).max(200),
+      password,
+    })
+    .parse(req.body);
+
+  const tokenHash = hashResetToken(data.token);
+  const [row] = await query(
+    `SELECT prt.id, prt.user_id, prt.expires_at, prt.used_at
+     FROM password_reset_tokens prt
+     JOIN users u ON u.id = prt.user_id AND u.is_active = 1
+     WHERE prt.token_hash = ? LIMIT 1`,
+    [tokenHash]
+  );
+
+  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) {
+    throw badRequest('This reset link is invalid or has expired. Please request a new one.');
+  }
+
+  const hash = await bcrypt.hash(data.password, 12);
+  await query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, row.user_id]);
+  await query('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?', [row.id]);
+  // Invalidate any other outstanding tokens for this user.
+  await query('UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [row.user_id]);
+
+  res.json({ ok: true, message: 'Password updated. You can now sign in.' });
 });
 
 export default router;

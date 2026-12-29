@@ -38,7 +38,14 @@ export function createApp() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '200kb' }));
+  app.use(
+    express.json({
+      limit: '200kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(cookieParser());
   if (config.nodeEnv !== 'test') app.use(morgan(config.isProduction ? 'combined' : 'dev'));
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -10,7 +11,7 @@ import { query, withTransaction } from '../db.js';
 import { requireAdmin, requireStaff } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../middleware/errors.js';
-import { idParam, paginate, slugify } from '../utils/helpers.js';
+import { idParam, kenyanPhone, paginate, slugify } from '../utils/helpers.js';
 import { mapProduct } from './catalog.js';
 import { loadOrderDetail, mapOrder, ORDER_STATUSES, restockOrder, STATUS_TRANSITIONS } from '../services/orders.js';
 
@@ -563,6 +564,48 @@ router.get('/payments', async (req, res) => {
 
 /* ---------------- Customers (admin only) ---------------- */
 
+const createUserSchema = z.object({
+  firstName: z.string().trim().min(1, 'First name is required.').max(80),
+  lastName: z.string().trim().min(1, 'Last name is required.').max(80),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(190),
+  phone: kenyanPhone.optional().or(z.literal('').transform(() => undefined)),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters.')
+    .max(128)
+    .regex(/[A-Za-z]/, 'Password must contain a letter.')
+    .regex(/[0-9]/, 'Password must contain a number.'),
+  role: z.enum(['customer', 'staff', 'admin']),
+});
+
+router.post('/customers', requireAdmin, async (req, res) => {
+  const d = createUserSchema.parse(req.body);
+  const existing = await query('SELECT id FROM users WHERE email = ?', [d.email]);
+  if (existing.length) throw conflict('An account with this email already exists.');
+  const hash = await bcrypt.hash(d.password, 12);
+  const r = await query(
+    'INSERT INTO users (first_name, last_name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)',
+    [d.firstName, d.lastName, d.email, d.phone ?? null, hash, d.role]
+  );
+  await audit(req, 'user.create', 'user', r.insertId, { email: d.email, role: d.role });
+  const [user] = await query(
+    'SELECT id, first_name, last_name, email, phone, role, is_active, created_at FROM users WHERE id = ?',
+    [r.insertId]
+  );
+  res.status(201).json({
+    user: {
+      id: user.id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      isActive: Boolean(user.is_active),
+      createdAt: user.created_at,
+    },
+  });
+});
+
 router.get('/customers', requireAdmin, async (req, res) => {
   const f = z
     .object({ q: z.string().trim().max(100).optional(), role: z.enum(['customer', 'staff', 'admin']).optional(), page: z.coerce.number().optional(), limit: z.coerce.number().optional() })
@@ -645,6 +688,44 @@ router.put('/customers/:id', requireAdmin, async (req, res) => {
     id,
   ]);
   await audit(req, 'user.update', 'user', id, { from: { role: u.role, active: Boolean(u.is_active) }, to: d });
+  res.json({ ok: true });
+});
+
+router.put('/customers/:id/password', requireAdmin, async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const { password } = z
+    .object({
+      password: z
+        .string()
+        .min(8, 'Password must be at least 8 characters.')
+        .max(128)
+        .regex(/[A-Za-z]/, 'Password must contain a letter.')
+        .regex(/[0-9]/, 'Password must contain a number.'),
+    })
+    .parse(req.body);
+  const [u] = await query('SELECT id, email FROM users WHERE id = ?', [id]);
+  if (!u) throw notFound('User not found.');
+  const hash = await bcrypt.hash(password, 12);
+  await query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id]);
+  await query('UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [id]).catch(() => {});
+  await audit(req, 'user.password.reset', 'user', id, { email: u.email, by: req.user.email });
+  res.json({ ok: true });
+});
+
+router.delete('/customers/:id', requireAdmin, async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  if (id === req.user.id) throw forbidden('You cannot delete your own account.');
+  const [u] = await query('SELECT id, email, role FROM users WHERE id = ?', [id]);
+  if (!u) throw notFound('User not found.');
+  try {
+    await query('DELETE FROM users WHERE id = ?', [id]);
+  } catch (err) {
+    if (err?.code === 'ER_ROW_IS_REFERENCED_2' || err?.errno === 1451) {
+      throw conflict('This user has related records (such as orders) and cannot be deleted. Deactivate the account instead.');
+    }
+    throw err;
+  }
+  await audit(req, 'user.delete', 'user', id, { email: u.email, role: u.role });
   res.json({ ok: true });
 });
 

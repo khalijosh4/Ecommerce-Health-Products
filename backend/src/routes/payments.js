@@ -1,13 +1,14 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { config, mpesaConfigured } from '../config.js';
+import { config, mpesaConfigured, tranzitConfigured } from '../config.js';
 import { query } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { badRequest, HttpError, notFound } from '../middleware/errors.js';
 import { kenyanPhone } from '../utils/helpers.js';
 import { applyPaymentResult, parseCallback, stkPush, stkQuery, verifyCallbackToken } from '../services/mpesa.js';
+import * as tranzit from '../services/tranzit.js';
 
 const router = Router();
 
@@ -19,8 +20,17 @@ const stkLimiter = rateLimit({
   message: { error: 'Too many payment attempts. Please wait a few minutes.' },
 });
 
+function useTranzit() {
+  return config.mpesaGateway === 'tranzit' && tranzitConfigured();
+}
+
 router.get('/payments/mpesa/config', (req, res) => {
-  res.json({ available: mpesaConfigured() || config.mpesa.simulate, simulated: !mpesaConfigured() && config.mpesa.simulate, env: config.mpesa.env });
+  res.json({
+    available: mpesaConfigured() || config.mpesa.simulate,
+    simulated: !mpesaConfigured() && config.mpesa.simulate,
+    env: useTranzit() ? 'live' : config.mpesa.env,
+    gateway: useTranzit() ? 'tranzit' : 'daraja',
+  });
 });
 
 const stkSchema = z.object({
@@ -48,6 +58,51 @@ router.post('/payments/mpesa/stk', requireAuth, stkLimiter, async (req, res) => 
 
   // M-Pesa only accepts whole shillings; round up so the order is never under-paid.
   const amount = Math.ceil(Number(order.total));
+
+  // --- Tranzit gateway ---
+  if (useTranzit()) {
+    let result;
+    try {
+      result = await tranzit.stkPush({
+        phone: d.phone,
+        amount,
+        reference: order.order_number,
+        requestId: `ord-${order.id}-${Date.now()}`,
+        description: `Order ${order.order_number}`,
+        accountReference: config.tranzit.accountReference || order.order_number.replace(/-/g, '').slice(-12),
+      });
+    } catch (err) {
+      console.error('Tranzit STK push failed:', err.message, err.tranzit ?? err.code ?? '');
+      if (err.code === 'pending_acceptance') {
+        throw new HttpError(202, 'Payment request is being processed. Please wait a moment and check the status.');
+      }
+      const msg =
+        err.code === 'receiver_pending'
+          ? 'The payment receiver is pending approval. Please contact support.'
+          : err.code === 'receiver_blocked'
+            ? 'The payment receiver is not available. Please contact support.'
+            : err.code === 'prompt_open'
+              ? 'There is already an M-Pesa prompt on this phone. Complete or wait for it, then try again.'
+              : 'We could not reach M-Pesa right now. Please try again or choose cash on delivery.';
+      throw new HttpError(502, msg);
+    }
+
+    await query(
+      `INSERT INTO payments (order_id, method, status, amount, phone, merchant_request_id, checkout_request_id)
+       VALUES (?, 'mpesa', 'pending', ?, ?, ?, ?)`,
+      [order.id, amount, d.phone, result.repeated ? 'tranzit-repeat' : 'tranzit', result.id]
+    );
+    await query("UPDATE orders SET payment_status = 'pending' WHERE id = ? AND payment_status <> 'paid'", [order.id]);
+
+    return res.json({
+      checkoutRequestId: result.id,
+      status: 'pending',
+      simulated: false,
+      message: 'We have sent a payment request to your phone. Enter your M-Pesa PIN to complete.',
+    });
+  }
+
+  // --- Daraja (legacy) / simulated ---
   let result;
   let simulated = false;
   if (mpesaConfigured()) {
@@ -98,31 +153,98 @@ router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req,
   let p = await ownPayment(req.params.checkoutRequestId, req.user.id);
   const ageSeconds = (Date.now() - new Date(p.created_at).getTime()) / 1000;
 
-  // If the callback hasn't arrived (e.g. no public URL yet), ask Daraja directly.
-  if (p.status === 'pending' && mpesaConfigured() && !p.checkout_request_id.startsWith('ws_SIM_') && ageSeconds > 15) {
-    try {
-      const q = await stkQuery(p.checkout_request_id);
-      if (q.state !== 'pending') {
-        await applyPaymentResult(p.checkout_request_id, {
-          success: q.state === 'paid',
-          receipt: null,
-          amount: null,
-          resultCode: q.resultCode,
-          resultDesc: q.resultDesc,
-        });
-        p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+  // Poll gateway if callback hasn't arrived yet.
+  if (p.status === 'pending' && ageSeconds > 10) {
+    const isSimulated = String(p.checkout_request_id).startsWith('ws_SIM_');
+    const isTranzit = String(p.checkout_request_id).startsWith('STK-') || useTranzit();
+
+    if (!isSimulated && isTranzit && tranzitConfigured()) {
+      try {
+        const q = await tranzit.getPayment(p.checkout_request_id);
+        if (q.status === 'paid' || q.status === 'failed') {
+          await applyPaymentResult(p.checkout_request_id, {
+            success: q.status === 'paid',
+            receipt: q.receipt,
+            amount: q.amount,
+            resultCode: q.resultCode,
+            resultDesc: q.resultDesc || q.status,
+            raw: q.raw,
+          });
+          p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+        }
+      } catch (err) {
+        console.error('Tranzit payment status check failed:', err.message);
       }
-    } catch (err) {
-      console.error('STK query failed:', err.message);
+    } else if (!isSimulated && mpesaConfigured() && !useTranzit()) {
+      try {
+        const q = await stkQuery(p.checkout_request_id);
+        if (q.state !== 'pending') {
+          await applyPaymentResult(p.checkout_request_id, {
+            success: q.state === 'paid',
+            receipt: null,
+            amount: null,
+            resultCode: q.resultCode,
+            resultDesc: q.resultDesc,
+          });
+          p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+        }
+      } catch (err) {
+        console.error('STK query failed:', err.message);
+      }
     }
   }
+
   // Simulated payments can't be queried, so give up on them after 3 minutes.
-  // Real ones are only ever resolved by Daraja (callback or STK query).
-  if (p.status === 'pending' && ageSeconds > 180 && p.checkout_request_id.startsWith('ws_SIM_')) {
+  // Real ones are only ever resolved by gateway (callback or status query).
+  if (p.status === 'pending' && ageSeconds > 180 && String(p.checkout_request_id).startsWith('ws_SIM_')) {
     await applyPaymentResult(p.checkout_request_id, { success: false, resultCode: 'TIMEOUT', resultDesc: 'Payment request timed out.' });
     p = await ownPayment(req.params.checkoutRequestId, req.user.id);
   }
   res.json({ status: p.status, receipt: p.mpesa_receipt, description: p.result_desc, orderNumber: p.order_number });
+});
+
+/**
+ * Tranzit webhook (exact URL configured in Tranzit dashboard):
+ *   POST /api/webhooks/tranzit  -> https://mzimawellness.co.ke/api/webhooks/tranzit
+ *
+ * Tranzit signs webhooks with X-Tranzit-Signature (HMAC-SHA256 over "<time>.<id>.<rawBody>").
+ * We verify the signature, then apply the result idempotently.
+ * Always return 2xx quickly so Tranzit does not retry unnecessarily.
+ */
+router.post('/webhooks/tranzit', async (req, res) => {
+  if (!tranzit.verifyWebhookSignature(req)) {
+    console.warn('Rejected Tranzit webhook with invalid signature from', req.ip);
+    return res.status(401).json({ ok: false });
+  }
+
+  // Acknowledge test pings.
+  if (req.body?.event === 'ping') {
+    return res.status(200).json({ ok: true });
+  }
+
+  const cb = tranzit.parseWebhook(req.body);
+  if (!cb) return res.status(200).json({ ok: true });
+
+  // Only act on final states.
+  if (cb.status !== 'paid' && cb.status !== 'failed') {
+    return res.status(200).json({ ok: true });
+  }
+
+  try {
+    const r = await applyPaymentResult(cb.id, {
+      success: cb.status === 'paid',
+      receipt: cb.receipt,
+      amount: cb.amount,
+      resultCode: cb.resultCode,
+      resultDesc: cb.resultDesc || cb.status,
+      raw: req.body,
+    });
+    if (!r.applied) console.info('Tranzit webhook not applied:', cb.id, r.reason);
+  } catch (err) {
+    console.error('Error processing Tranzit webhook:', err);
+  }
+
+  return res.status(200).json({ ok: true });
 });
 
 /**
