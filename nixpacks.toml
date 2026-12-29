@@ -1,0 +1,8 @@
+# Dokploy / Nixpacks build. The root package has no dependencies of its own, so
+# install both apps here. --include=dev is needed because NODE_ENV=production would
+# otherwise skip TypeScript and Vite, which the frontend build uses.
+[phases.install]
+cmds = [
+  "npm --prefix backend ci --omit=dev",
+  "npm --prefix frontend ci --include=dev",
+]

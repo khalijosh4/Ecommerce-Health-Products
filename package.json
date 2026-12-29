@@ -3,8 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "description": "Health products e-commerce store: React + TypeScript + Vite frontend, Node.js + Express API, MySQL",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
-    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "install:all": "npm --prefix backend install && npm --prefix frontend install --include=dev",
     "setup:db": "npm --prefix backend run setup",
     "create-admin": "npm --prefix backend run create-admin --",
     "dev:api": "npm --prefix backend run dev",
