@@ -10,6 +10,7 @@ import Home from './pages/Home';
 import ProductDetail from './pages/ProductDetail';
 import Shop from './pages/Shop';
 import { DeliveryInfo, NotFound } from './pages/Static';
+import TalkToDoc from './pages/TalkToDoc';
 import Wishlist from './pages/Wishlist';
 
 // Admin code is split into its own bundle so shoppers never download it.
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="forgot-password" element={<ForgotPassword />} />
           <Route path="reset-password" element={<ResetPassword />} />
           <Route path="delivery" element={<DeliveryInfo />} />
+          <Route path="talk-to-doc" element={<TalkToDoc />} />
           <Route element={<RequireAuth />}>
             <Route path="checkout" element={<Checkout />} />
             <Route path="account/orders/:orderNumber/receipt" element={<Receipt />} />

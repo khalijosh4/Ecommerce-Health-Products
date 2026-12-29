@@ -78,6 +78,7 @@ function Header({ categories }: { categories: Category[] }) {
                 {c.name}
               </NavLink>
             ))}
+            <NavLink to="/talk-to-doc">Talk To Doc</NavLink>
           </nav>
           <div className="header-actions">
             <button className="icon-btn" onClick={() => setSearchOpen((s) => !s)} aria-label="Search" aria-expanded={searchOpen}>
@@ -139,6 +140,7 @@ function Header({ categories }: { categories: Category[] }) {
               {c.name}
             </NavLink>
           ))}
+          <NavLink to="/talk-to-doc">Talk To Doc</NavLink>
           <hr />
           <NavLink to="/wishlist">Wishlist</NavLink>
           <NavLink to={user ? '/account' : '/login'}>{user ? 'My account' : 'Sign in / Register'}</NavLink>
@@ -221,6 +223,7 @@ function Footer({ categories }: { categories: Category[] }) {
         </div>
         <div>
           <h4>Help</h4>
+          <Link to="/talk-to-doc">Talk To Doc</Link>
           <Link to="/delivery">Delivery & returns</Link>
           <Link to="/account/orders">Track an order</Link>
           <Link to="/account">My account</Link>
