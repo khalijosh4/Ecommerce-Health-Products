@@ -1,13 +1,13 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { config, mpesaConfigured, tranzitConfigured } from '../config.js';
+import { config, tranzitConfigured, tranzitTestMode } from '../config.js';
 import { query } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { badRequest, HttpError, notFound } from '../middleware/errors.js';
 import { kenyanPhone } from '../utils/helpers.js';
-import { applyPaymentResult, parseCallback, stkPush, stkQuery, verifyCallbackToken } from '../services/mpesa.js';
+import { applyPaymentResult } from '../services/payments.js';
 import * as tranzit from '../services/tranzit.js';
 
 const router = Router();
@@ -20,16 +20,21 @@ const stkLimiter = rateLimit({
   message: { error: 'Too many payment attempts. Please wait a few minutes.' },
 });
 
-function useTranzit() {
-  return config.mpesaGateway === 'tranzit' && tranzitConfigured();
-}
+const MAX_STK_AMOUNT = 250_000; // M-Pesa limit for one payment
+const SIM_PREFIX = 'ws_SIM_';
+
+const PUSH_ERRORS = {
+  prompt_open: [409, 'There is already an M-Pesa prompt on this phone. Complete or wait for it, then try again.'],
+  too_many_requests: [429, 'Too many payment attempts. Please wait a few minutes.'],
+  mpesa_refused: [502, 'M-Pesa refused this request. Check the phone number and try again, or choose cash on delivery.'],
+};
+const PUSH_ERROR_DEFAULT = [502, 'We could not start the M-Pesa payment right now. Please try again or choose cash on delivery.'];
 
 router.get('/payments/mpesa/config', (req, res) => {
   res.json({
-    available: mpesaConfigured() || config.mpesa.simulate,
-    simulated: !mpesaConfigured() && config.mpesa.simulate,
-    env: useTranzit() ? 'live' : config.mpesa.env,
-    gateway: useTranzit() ? 'tranzit' : 'daraja',
+    available: tranzitConfigured() || config.mpesa.simulate,
+    simulated: !tranzitConfigured() && config.mpesa.simulate,
+    env: tranzitConfigured() && !tranzitTestMode() ? 'live' : 'test',
   });
 });
 
@@ -53,97 +58,75 @@ router.post('/payments/mpesa/stk', requireAuth, stkLimiter, async (req, res) => 
     [order.id]
   );
   if (recent) {
-    return res.json({ checkoutRequestId: recent.checkout_request_id, status: 'pending', message: 'Check your phone to complete payment.' });
+    return res.json({ checkoutRequestId: recent.checkout_request_id ?? recent.merchant_request_id, status: 'pending', message: 'Check your phone to complete payment.' });
   }
 
   // M-Pesa only accepts whole shillings; round up so the order is never under-paid.
   const amount = Math.ceil(Number(order.total));
 
-  // --- Tranzit gateway ---
-  if (useTranzit()) {
-    let result;
-    try {
-      result = await tranzit.stkPush({
-        phone: d.phone,
-        amount,
-        reference: order.order_number,
-        requestId: `ord-${order.id}-${Date.now()}`,
-        description: `Order ${order.order_number}`,
-        accountReference: config.tranzit.accountReference || order.order_number.replace(/-/g, '').slice(-12),
-      });
-    } catch (err) {
-      console.error('Tranzit STK push failed:', err.message, err.tranzit ?? err.code ?? '');
-      if (err.code === 'pending_acceptance') {
-        throw new HttpError(202, 'Payment request is being processed. Please wait a moment and check the status.');
-      }
-      const msg =
-        err.code === 'receiver_pending'
-          ? 'The payment receiver is pending approval. Please contact support.'
-          : err.code === 'receiver_blocked'
-            ? 'The payment receiver is not available. Please contact support.'
-            : err.code === 'prompt_open'
-              ? 'There is already an M-Pesa prompt on this phone. Complete or wait for it, then try again.'
-              : 'We could not reach M-Pesa right now. Please try again or choose cash on delivery.';
-      throw new HttpError(502, msg);
-    }
-
-    await query(
-      `INSERT INTO payments (order_id, method, status, amount, phone, merchant_request_id, checkout_request_id)
-       VALUES (?, 'mpesa', 'pending', ?, ?, ?, ?)`,
-      [order.id, amount, d.phone, result.repeated ? 'tranzit-repeat' : 'tranzit', result.id]
-    );
-    await query("UPDATE orders SET payment_status = 'pending' WHERE id = ? AND payment_status <> 'paid'", [order.id]);
-
-    return res.json({
-      checkoutRequestId: result.id,
-      status: 'pending',
-      simulated: false,
-      message: 'We have sent a payment request to your phone. Enter your M-Pesa PIN to complete.',
-    });
+  if (amount > MAX_STK_AMOUNT) {
+    throw badRequest('This order is above the M-Pesa limit of KES 250,000 per payment. Please contact us to arrange payment.');
   }
 
-  // --- Daraja (legacy) / simulated ---
-  let result;
-  let simulated = false;
-  if (mpesaConfigured()) {
-    try {
-      result = await stkPush({ phone: d.phone, amount, accountReference: order.order_number.replace(/-/g, '').slice(-12), description: 'Order payment' });
-    } catch (err) {
-      console.error('STK push failed:', err.message, err.daraja ?? '');
-      throw new HttpError(502, 'We could not reach M-Pesa right now. Please try again or choose cash on delivery.');
-    }
-  } else if (config.mpesa.simulate) {
-    simulated = true;
-    result = {
-      merchantRequestId: `SIM-${crypto.randomUUID()}`,
-      checkoutRequestId: `ws_SIM_${crypto.randomBytes(10).toString('hex')}`,
-      customerMessage: 'Simulated STK push (development mode).',
-    };
-  } else {
+  const simulated = !tranzitConfigured() && config.mpesa.simulate;
+  if (!tranzitConfigured() && !simulated) {
     throw new HttpError(503, 'M-Pesa payments are not available yet. Please choose cash on delivery.');
   }
 
-  await query(
+  // Save the attempt before prompting, so a webhook can always be matched to it.
+  const requestId = simulated ? `SIM-${crypto.randomUUID()}` : `ord-${order.id}-${crypto.randomUUID()}`;
+  let checkoutRequestId = simulated ? `${SIM_PREFIX}${crypto.randomBytes(10).toString('hex')}` : null;
+  const payment = await query(
     `INSERT INTO payments (order_id, method, status, amount, phone, merchant_request_id, checkout_request_id)
      VALUES (?, 'mpesa', 'pending', ?, ?, ?, ?)`,
-    [order.id, amount, d.phone, result.merchantRequestId, result.checkoutRequestId]
+    [order.id, amount, d.phone, requestId, checkoutRequestId]
   );
+
+  if (!simulated) {
+    try {
+      const result = await tranzit.stkPush({
+        phone: d.phone,
+        amount,
+        reference: order.order_number,
+        requestId,
+        description: `Order ${order.order_number}`,
+        accountReference: order.order_number.replace(/-/g, '').slice(-12),
+      });
+      checkoutRequestId = result.id;
+      await query('UPDATE payments SET checkout_request_id = ? WHERE id = ?', [result.id, payment.insertId]);
+    } catch (err) {
+      console.error('Tranzit STK push failed:', err.code ?? '', err.message, err.fields ?? '');
+      if (!err.unconfirmed) {
+        await query("UPDATE payments SET status = 'failed', result_desc = ? WHERE id = ? AND status = 'pending'", [
+          `Prompt not sent: ${err.message}`.slice(0, 255),
+          payment.insertId,
+        ]);
+        throw new HttpError(...(PUSH_ERRORS[err.code] ?? PUSH_ERROR_DEFAULT));
+      }
+      // The prompt may have been sent: keep the payment pending and wait for the webhook.
+    }
+  }
   await query("UPDATE orders SET payment_status = 'pending' WHERE id = ? AND payment_status <> 'paid'", [order.id]);
 
   res.json({
-    checkoutRequestId: result.checkoutRequestId,
+    checkoutRequestId: checkoutRequestId ?? requestId,
     status: 'pending',
     simulated,
-    message: simulated ? result.customerMessage : 'We have sent a payment request to your phone. Enter your M-Pesa PIN to complete.',
+    message: simulated
+      ? 'Simulated STK push (development mode).'
+      : checkoutRequestId
+        ? 'We have sent a payment request to your phone. Enter your M-Pesa PIN to complete.'
+        : 'M-Pesa is slow to respond. If a prompt appears on your phone, enter your PIN to complete.',
   });
 });
 
+/** `id` is Tranzit's payment id, or our own request_id if Tranzit's was not known yet. */
 async function ownPayment(checkoutRequestId, userId) {
   const id = z.string().max(100).parse(checkoutRequestId);
   const [p] = await query(
     `SELECT p.*, o.order_number FROM payments p JOIN orders o ON o.id = p.order_id
-     WHERE p.checkout_request_id = ? AND o.user_id = ?`,
-    [id, userId]
+     WHERE (p.checkout_request_id = ? OR p.merchant_request_id = ?) AND o.user_id = ?`,
+    [id, id, userId]
   );
   if (!p) throw notFound('Payment not found.');
   return p;
@@ -153,50 +136,31 @@ router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req,
   let p = await ownPayment(req.params.checkoutRequestId, req.user.id);
   const ageSeconds = (Date.now() - new Date(p.created_at).getTime()) / 1000;
 
-  // Poll gateway if callback hasn't arrived yet.
-  if (p.status === 'pending' && ageSeconds > 10) {
-    const isSimulated = String(p.checkout_request_id).startsWith('ws_SIM_');
-    const isTranzit = String(p.checkout_request_id).startsWith('STK-') || useTranzit();
+  const isSimulated = String(p.checkout_request_id).startsWith(SIM_PREFIX);
 
-    if (!isSimulated && isTranzit && tranzitConfigured()) {
-      try {
-        const q = await tranzit.getPayment(p.checkout_request_id);
-        if (q.status === 'paid' || q.status === 'failed') {
-          await applyPaymentResult(p.checkout_request_id, {
-            success: q.status === 'paid',
-            receipt: q.receipt,
-            amount: q.amount,
-            resultCode: q.resultCode,
-            resultDesc: q.resultDesc || q.status,
-            raw: q.raw,
-          });
-          p = await ownPayment(req.params.checkoutRequestId, req.user.id);
-        }
-      } catch (err) {
-        console.error('Tranzit payment status check failed:', err.message);
+  // Ask Tranzit if its webhook hasn't arrived yet.
+  if (p.status === 'pending' && ageSeconds > 10 && p.checkout_request_id && !isSimulated && tranzitConfigured()) {
+    try {
+      const q = await tranzit.getPayment(p.checkout_request_id);
+      if (q.status === 'paid' || q.status === 'failed') {
+        await applyPaymentResult(p.checkout_request_id, {
+          success: q.status === 'paid',
+          receipt: q.receipt,
+          amount: q.amount,
+          resultCode: q.resultCode,
+          resultDesc: q.resultDesc || q.status,
+          raw: q.raw,
+        });
+        p = await ownPayment(req.params.checkoutRequestId, req.user.id);
       }
-    } else if (!isSimulated && mpesaConfigured() && !useTranzit()) {
-      try {
-        const q = await stkQuery(p.checkout_request_id);
-        if (q.state !== 'pending') {
-          await applyPaymentResult(p.checkout_request_id, {
-            success: q.state === 'paid',
-            receipt: null,
-            amount: null,
-            resultCode: q.resultCode,
-            resultDesc: q.resultDesc,
-          });
-          p = await ownPayment(req.params.checkoutRequestId, req.user.id);
-        }
-      } catch (err) {
-        console.error('STK query failed:', err.message);
-      }
+    } catch (err) {
+      console.error('Tranzit payment status check failed:', err.message);
     }
   }
 
   // Simulated payments can't be queried, so give up on them after 3 minutes.
-  // Real ones are only ever resolved by gateway (callback or status query).
-  if (p.status === 'pending' && ageSeconds > 180 && String(p.checkout_request_id).startsWith('ws_SIM_')) {
+  // Real ones are only ever resolved by Tranzit (webhook or status check).
+  if (p.status === 'pending' && ageSeconds > 180 && isSimulated) {
     await applyPaymentResult(p.checkout_request_id, { success: false, resultCode: 'TIMEOUT', resultDesc: 'Payment request timed out.' });
     p = await ownPayment(req.params.checkoutRequestId, req.user.id);
   }
@@ -204,12 +168,12 @@ router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req,
 });
 
 /**
- * Tranzit webhook (exact URL configured in Tranzit dashboard):
+ * Tranzit webhook (give this public https address to Tranzit):
  *   POST /api/webhooks/tranzit  -> https://mzimawellness.co.ke/api/webhooks/tranzit
  *
  * Tranzit signs webhooks with X-Tranzit-Signature (HMAC-SHA256 over "<time>.<id>.<rawBody>").
  * We verify the signature, then apply the result idempotently.
- * Always return 2xx quickly so Tranzit does not retry unnecessarily.
+ * Anything but a 2xx makes Tranzit send it again later, so only answer 500 when saving failed.
  */
 router.post('/webhooks/tranzit', async (req, res) => {
   if (!tranzit.verifyWebhookSignature(req)) {
@@ -232,6 +196,7 @@ router.post('/webhooks/tranzit', async (req, res) => {
 
   try {
     const r = await applyPaymentResult(cb.id, {
+      requestId: cb.requestId,
       success: cb.status === 'paid',
       receipt: cb.receipt,
       amount: cb.amount,
@@ -242,69 +207,17 @@ router.post('/webhooks/tranzit', async (req, res) => {
     if (!r.applied) console.info('Tranzit webhook not applied:', cb.id, r.reason);
   } catch (err) {
     console.error('Error processing Tranzit webhook:', err);
+    return res.status(500).json({ ok: false });
   }
 
   return res.status(200).json({ ok: true });
-});
-
-/**
- * Daraja callback. Daraja does not sign callbacks, so this endpoint:
- *  1. requires a secret token in the URL (MPESA_CALLBACK_TOKEN),
- *  2. only touches a payment whose CheckoutRequestID we created,
- *  3. verifies the amount paid is not less than expected,
- *  4. confirms "success" callbacks with an STK Query to Daraja before marking paid,
- *  5. is idempotent (only pending payments change).
- * It always answers 200 with Daraja's expected shape so Daraja does not retry forever.
- */
-router.post('/payments/mpesa/callback/:token', async (req, res) => {
-  const ack = { ResultCode: 0, ResultDesc: 'Accepted' };
-  if (!verifyCallbackToken(req.params.token)) {
-    console.warn('Rejected M-Pesa callback with invalid token from', req.ip);
-    return res.status(403).json({ ResultCode: 1, ResultDesc: 'Rejected' });
-  }
-  const cb = parseCallback(req.body);
-  if (!cb) return res.json(ack);
-
-  try {
-    let success = cb.resultCode === '0';
-    let desc = cb.resultDesc;
-    if (success) {
-      const q = await stkQuery(cb.checkoutRequestId).catch(() => ({ state: 'pending' }));
-      if (q.state === 'pending') {
-        // Could not confirm yet: leave pending; the status poll will re-check with Daraja.
-        console.warn('Callback success not yet confirmable via STK query:', cb.checkoutRequestId);
-        await query('UPDATE payments SET raw_callback = ? WHERE checkout_request_id = ? AND status = ?', [
-          JSON.stringify(req.body),
-          cb.checkoutRequestId,
-          'pending',
-        ]);
-        return res.json(ack);
-      }
-      if (q.state !== 'paid') {
-        success = false;
-        desc = `Callback reported success but Daraja query says: ${q.resultDesc}`;
-      }
-    }
-    const r = await applyPaymentResult(cb.checkoutRequestId, {
-      success,
-      receipt: cb.receipt,
-      amount: cb.amount,
-      resultCode: cb.resultCode,
-      resultDesc: desc,
-      raw: req.body,
-    });
-    if (!r.applied) console.info('M-Pesa callback not applied:', cb.checkoutRequestId, r.reason);
-  } catch (err) {
-    console.error('Error processing M-Pesa callback:', err);
-  }
-  res.json(ack);
 });
 
 /** Development only: complete a simulated STK push. */
 router.post('/payments/mpesa/simulate/:checkoutRequestId', requireAuth, async (req, res) => {
   if (!config.mpesa.simulate) throw notFound('Route not found.');
   const p = await ownPayment(req.params.checkoutRequestId, req.user.id);
-  if (!p.checkout_request_id.startsWith('ws_SIM_')) throw badRequest('Not a simulated payment.');
+  if (!p.checkout_request_id?.startsWith(SIM_PREFIX)) throw badRequest('Not a simulated payment.');
   const { outcome } = z.object({ outcome: z.enum(['success', 'fail']) }).parse(req.body);
   await applyPaymentResult(p.checkout_request_id, {
     success: outcome === 'success',

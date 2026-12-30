@@ -1,6 +1,6 @@
 # Mzima Wellness — e-commerce store for health products
 
-An online store for supplements & vitamins, skincare & beauty, herbal & natural products and general wellness, with Kenya-wide delivery, M-Pesa (Daraja STK Push) and cash-on-delivery payments, and a protected admin area.
+An online store for supplements & vitamins, skincare & beauty, herbal & natural products and general wellness, with Kenya-wide delivery, M-Pesa (STK Push through Tranzit) and cash-on-delivery payments, and a protected admin area.
 
 | Part | Tech |
 |---|---|
@@ -15,7 +15,7 @@ An online store for supplements & vitamins, skincare & beauty, herbal & natural 
 
 - **Node.js 20 or newer** (tested with Node 22)
 - **MySQL 8.0** (MariaDB 10.6+ should also work but has not been tested)
-- For live M-Pesa payments: a Safaricom Daraja app (consumer key and secret), a shortcode and passkey, and a **public HTTPS URL** for callbacks
+- For live M-Pesa payments: a Tranzit token and webhook secret, a till, paybill or bank account to receive the money, and a **public HTTPS URL** for webhooks
 
 ## 2. Install
 
@@ -51,7 +51,7 @@ Edit `backend/.env`. At minimum, set:
 | `JWT_SECRET` | a random string of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `STORE_NAME`, `STORE_EMAIL`, `STORE_PHONE` | your store details |
 
-Leave `MPESA_SIMULATE=true` for local development. It lets you test M-Pesa checkout without Daraja credentials (see section 6).
+Leave `MPESA_SIMULATE=true` for local development. It lets you test M-Pesa checkout without a Tranzit token (see section 6).
 
 ### 3.3 Frontend environment (optional)
 
@@ -66,68 +66,69 @@ cp .env.example .env
 
 ```bash
 npm run setup:db
-npm run create-admin -- --email you@yourstore.co.ke --password "Your-Strong-Passw0rd" --first Jane --last Doe
 ```
 
 - `setup:db` runs the migrations, then seeds the **47 counties** (with placeholder delivery fees), the **4 categories** and **16 sample products**. It is safe to run again: products are only seeded into an empty table.
-- `create-admin` creates (or promotes) an admin. Add `--role staff` to create a staff account instead.
+- **First admin.** While the store has no admin, the server prints a one-time setup code in its log each time it starts. Open `/setup` on the site, enter the code and choose the admin's email and password (at least 10 characters, with letters and numbers). The code stops working once an admin exists or the server restarts, so nobody without access to the server log can claim the store. To do it without the page, send `code`, `firstName`, `lastName`, `email` and `password` to `POST /api/setup/admin`.
+- To add another admin, or reset a lost admin password, run `create-admin`. Add `--role staff` for a staff account:
+
+```bash
+npm run create-admin -- --email you@yourstore.co.ke --password "Your-Strong-Passw0rd" --first Jane --last Doe
+```
 
 ## 5. Run
 
 ### Development (two terminals)
 
 ```bash
-npm run dev:api     # API on http://localhost:4000 (restarts on change)
-npm run dev:web     # website on http://localhost:5173 (proxies /api to the API)
+npm run dev:api     # API on http://localhost:3000 (restarts on change)
+npm run dev:web     # website on http://localhost:6060 (proxies /api to the API)
 ```
 
-Open http://localhost:5173, and http://localhost:5173/admin for the admin area.
+Open http://localhost:6060, and http://localhost:6060/admin for the admin area.
 
 ### Production (one server)
 
 ```bash
 npm run build       # builds frontend/dist
 # set NODE_ENV=production in backend/.env, then:
-npm start           # serves the API and the built site on PORT (default 4000)
+npm start           # serves the API and the built site on port 3000
 ```
+
+The app always listens on **port 3000**. A `PORT` variable is ignored, so leave it out.
+
+**Dokploy / Nixpacks.** `nixpacks.toml` installs both apps and the root `package.json` selects Node 22, so no custom build commands are needed. Set the domain's container port to 3000. After a deploy that adds a file to `backend/db/migrations`, run `npm --prefix backend run migrate` in the container's terminal.
 
 Put the server behind HTTPS (for example nginx, Caddy, or a platform such as Render or Railway). In production:
 - set `NODE_ENV=production`, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://your-domain`, and `TRUST_PROXY=true` if you're behind a proxy
 - make sure `backend/uploads/` is on persistent storage (product images live there)
 - back up the MySQL database regularly
 
-## 6. M-Pesa (Daraja STK Push)
+## 6. M-Pesa (STK Push through Tranzit)
 
 ### Local testing without credentials
 
 With `MPESA_SIMULATE=true` (ignored when `NODE_ENV=production`), choosing M-Pesa at checkout creates a **simulated** STK request. The payment screen then shows **Simulate success** and **Simulate failure** buttons. No real money or phone is involved.
 
-### Sandbox, then live
+### Test token, then live
 
-1. Create an app at https://developer.safaricom.co.ke and enable **M-Pesa Express**.
+1. Get a test token from Tranzit (`tzs_test_...`). No phone rings and no money moves.
 2. In `backend/.env`, set:
    ```
-   MPESA_ENV=sandbox
-   MPESA_CONSUMER_KEY=...
-   MPESA_CONSUMER_SECRET=...
-   MPESA_SHORTCODE=174379            # sandbox test shortcode
-   MPESA_PASSKEY=...                  # sandbox passkey from the Daraja portal
-   MPESA_TRANSACTION_TYPE=CustomerPayBillOnline
-   MPESA_CALLBACK_BASE_URL=https://your-public-url
-   MPESA_CALLBACK_TOKEN=<long random string>
-   MPESA_SIMULATE=false
+   TRANZIT_API_TOKEN=tzs_test_...
+   TRANZIT_WEBHOOK_SECRET=...
+   TRANZIT_RECEIVER_TYPE=till         # till, paybill or bank
+   TRANZIT_RECEIVER_NUMBER=5123456
    ```
-3. `MPESA_CALLBACK_BASE_URL` must be reachable by Safaricom over HTTPS. For local testing, use a tunnel (for example `cloudflared tunnel --url http://localhost:4000` or ngrok) and paste its URL. The callback path is `/api/payments/mpesa/callback/<MPESA_CALLBACK_TOKEN>`.
-4. Restart the API. The startup log shows `M-Pesa: sandbox mode`.
-5. For live payments, use your production credentials, your own Paybill or Till, `MPESA_ENV=production`, and `CustomerBuyGoodsOnline` if you use a Till number.
+   For a saved receiver, set only `TRANZIT_RECEIVER_ID=RCV-...` instead of the type and number. A bank also needs `TRANZIT_RECEIVER_BANK` and `TRANZIT_RECEIVER_ACCOUNT_NUMBER`. For a paybill without an account number, the order number is sent as the account; with a saved paybill of that kind, set `TRANZIT_RECEIVER_TYPE=paybill` too.
+3. Give Tranzit your webhook address: `https://your-domain/api/webhooks/tranzit`.
+4. Restart. The startup log shows `M-Pesa: Tranzit, TEST token`.
+5. Try the test numbers: `0700000001` cancels, `0700000002` has too little money, `0700000003` stays pending, any other number pays.
+6. To go live, change to the `tzs_live_...` token. **Never leave a test token on the public store**: orders would be marked paid with no money received.
 
-**How payments are verified.** Daraja does not sign its callbacks, so the API never trusts a callback by itself. A callback is accepted only when:
-- the secret token in the URL matches
-- it refers to a CheckoutRequestID this server created
-- the amount is not less than the order total
-- a server-side **STK Query** to Daraja confirms the result
+**How payments are verified.** A webhook is accepted only when its HMAC signature is valid and less than 5 minutes old, it refers to a payment this server created, and the amount is not less than the order total. If the webhook has not arrived, the payment page polls and the API asks Tranzit for the result.
 
-Updates are idempotent, so duplicate callbacks do nothing. If the callback never arrives, the order page polls, and the API asks Daraja directly with STK Query.
+Updates are idempotent, so duplicate webhooks do nothing. Each attempt is saved with its own `request_id` before the prompt is sent, so a slow answer never causes a second prompt or a lost payment.
 
 Unpaid M-Pesa orders hold their stock for `UNPAID_ORDER_EXPIRY_MINUTES` (default 60). After that they are cancelled automatically and the stock is returned. If a verified payment arrives after that, it is still recorded and flagged "refund required" in the admin payments list.
 
@@ -171,15 +172,15 @@ There are three suites:
 
 | Suite | What it covers | Command |
 |---|---|---|
-| Unit | Daraja timestamp, callback parsing, callback token check, phone normalisation | `npm run test:unit` (no server needed) |
-| API end-to-end (`backend/tests/`) | catalogue, auth, access control, addresses and wishlist, cash-on-delivery and simulated M-Pesa orders, callback rejection, stock handling, admin workflow, unique slugs and SKUs, reports, audit log | `npm test` |
+| Unit | Tranzit push request, retries, webhook signature and parsing, fixed port, phone normalisation | `npm run test:unit` (no server needed) |
+| API end-to-end (`backend/tests/`) | catalogue, auth, access control, addresses and wishlist, cash-on-delivery and simulated M-Pesa orders, webhook rejection, stock handling, admin workflow, unique slugs and SKUs, reports, audit log | `npm test` |
 | Browser end-to-end (`e2e/ui-flow.mjs`) | a real browser at phone and desktop sizes: search, add to bag, register, add an address, checkout, simulated M-Pesa payment, receipt, wishlist, order history, admin order processing and tracking, product creation and stock adjustment, every admin section; fails on any browser console error | `npm run test:ui` (uses your installed Microsoft Edge; set `BROWSER_CHANNEL=chrome` for Chrome) |
 
 **Run the end-to-end suites only against a test database**, because they create users, orders and products. Start the API with `MPESA_SIMULATE=true` against a seeded test database, then:
 
 ```bash
 # bash
-API_URL=http://localhost:4000 BASE_URL=http://localhost:4000 ADMIN_EMAIL=... ADMIN_PASSWORD=... MPESA_CALLBACK_TOKEN=... npm test
+API_URL=http://localhost:3000 BASE_URL=http://localhost:3000 ADMIN_EMAIL=... ADMIN_PASSWORD=... npm test
 # PowerShell: set each first, e.g.  $env:ADMIN_EMAIL="..."; then  npm test
 ```
 
@@ -199,7 +200,7 @@ The browser suite needs the built frontend served by the API (`npm run build`, t
 backend/
   src/            app.js, server.js, config.js, db.js
     routes/       auth, catalog, account, orders, payments, admin
-    services/     orders (pricing, stock), mpesa (Daraja)
+    services/     orders (pricing, stock), payments (results), tranzit (STK push)
     middleware/   auth/roles, errors, audit
   db/migrations/  SQL schema
   scripts/        migrate.js, seed.js, create-admin.js

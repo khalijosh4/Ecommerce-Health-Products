@@ -14,6 +14,7 @@ import accountRoutes from './routes/account.js';
 import orderRoutes from './routes/orders.js';
 import paymentRoutes from './routes/payments.js';
 import adminRoutes, { uploadRoot } from './routes/admin.js';
+import setupRoutes from './routes/setup.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +57,7 @@ export function createApp() {
 
   app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
   app.use('/api/auth', authRoutes);
+  app.use('/api/setup', setupRoutes);
   app.use('/api', catalogRoutes);
   app.use('/api/account', accountRoutes);
   app.use('/api', orderRoutes);

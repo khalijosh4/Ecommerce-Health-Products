@@ -44,7 +44,7 @@ try {
   let count = 0;
   for (const file of files) {
     if (applied.has(file)) continue;
-    const sql = await fs.readFile(path.join(migrationsDir, file), 'utf8');
+    const sql = (await fs.readFile(path.join(migrationsDir, file), 'utf8')).replace(/^\uFEFF/, ''); // MySQL rejects a BOM
     console.log(`Applying ${file} ...`);
     // MySQL DDL auto-commits, so a failed migration must be fixed manually.
     await conn.query(sql);
