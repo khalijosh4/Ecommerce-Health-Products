@@ -13,9 +13,10 @@ import catalogRoutes from './routes/catalog.js';
 import accountRoutes from './routes/account.js';
 import orderRoutes from './routes/orders.js';
 import paymentRoutes from './routes/payments.js';
-import adminRoutes, { uploadRoot } from './routes/admin.js';
+import adminRoutes from './routes/admin.js';
 import mediaRoutes from './routes/media.js';
 import setupRoutes from './routes/setup.js';
+import { uploadRoot } from './services/imageStore.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

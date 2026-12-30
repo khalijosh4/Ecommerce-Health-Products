@@ -2,6 +2,7 @@ import { config, tranzitConfigured, tranzitTestMode } from './config.js';
 import { createApp } from './app.js';
 import { pool, withTransaction } from './db.js';
 import { firstAdminSetup } from './routes/setup.js';
+import { prepareImageStore } from './services/imageStore.js';
 import { restockOrder } from './services/orders.js';
 
 const UNPAID_EXPIRY_MINUTES = Number(process.env.UNPAID_ORDER_EXPIRY_MINUTES || 60);
@@ -54,6 +55,8 @@ const server = app.listen(config.port, () => {
   else if (config.mpesa.simulate) console.log('M-Pesa: NOT configured – SIMULATION mode (development only)');
   else console.log('M-Pesa: NOT configured – customers can only use cash on delivery');
 });
+
+prepareImageStore().catch((err) => console.error('Image storage check failed:', err.message));
 
 firstAdminSetup
   .issueCode()
