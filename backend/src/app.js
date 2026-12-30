@@ -65,7 +65,15 @@ export function createApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api', notFoundHandler);
 
-  app.use('/uploads', express.static(uploadRoot, { maxAge: '7d', index: false, dotfiles: 'deny' }));
+  app.use(
+    '/uploads',
+    (req, res, next) => {
+      // Product images are public; allow them to load regardless of www/non-www or embedding context.
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      next();
+    },
+    express.static(uploadRoot, { maxAge: '7d', index: false, dotfiles: 'deny' })
+  );
 
   // In production the built React app is served by this same server.
   const distDir = path.resolve(__dirname, '../../frontend/dist');
