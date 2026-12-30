@@ -1,5 +1,5 @@
 import { useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { formatKES, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '../lib/format';
+import { formatKES, mediaUrl, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '../lib/format';
 import { ChevronLeft, ChevronRight, LeafIcon } from './Icons';
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
@@ -31,14 +31,15 @@ export function Price({ price, compareAt, size = 'md' }: { price: number; compar
 
 export function ProductImage({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
   const [failed, setFailed] = useState(false);
-  if (!src || failed) {
+  const url = mediaUrl(src);
+  if (!url || failed) {
     return (
       <div className={`img-placeholder ${className}`} aria-label={alt} role="img">
         <LeafIcon size={40} />
       </div>
     );
   }
-  return <img src={src} alt={alt} className={className} loading="lazy" onError={() => setFailed(true)} />;
+  return <img src={url} alt={alt} className={className} loading="lazy" onError={() => setFailed(true)} />;
 }
 
 export function EmptyState({ title, text, action, icon }: { title: string; text?: string; action?: ReactNode; icon?: ReactNode }) {

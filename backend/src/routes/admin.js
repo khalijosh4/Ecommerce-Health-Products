@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
@@ -20,8 +21,11 @@ router.use(requireStaff);
 
 /* ---------------- Image uploads ---------------- */
 
-export const uploadRoot = path.resolve(config.uploadDir);
-const productUploadDir = path.join(uploadRoot, 'products');
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const uploadRoot = path.isAbsolute(config.uploadDir)
+  ? config.uploadDir
+  : path.resolve(backendRoot, config.uploadDir);
+export const productUploadDir = path.join(uploadRoot, 'products');
 fs.mkdirSync(productUploadDir, { recursive: true });
 
 const ALLOWED_IMAGE_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
@@ -49,13 +53,24 @@ async function saveImage(file) {
   if (!ext) throw badRequest(`${file.originalname} is not a valid image.`);
   const name = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`;
   await fsp.writeFile(path.join(productUploadDir, name), file.buffer);
+  // Keep a copy in MySQL as a fallback if files are lost or not synced on deploy.
+  try {
+    await query(
+      'INSERT INTO media_files (filename, mime_type, data, size_bytes) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), mime_type = VALUES(mime_type), size_bytes = VALUES(size_bytes)',
+      [name, file.mimetype, file.buffer, file.buffer.length]
+    );
+  } catch (err) {
+    console.warn('Image DB backup skipped:', err.message);
+  }
   return `/uploads/products/${name}`;
 }
 
 async function deleteImageFile(url) {
   if (!url?.startsWith('/uploads/products/')) return;
-  const file = path.join(productUploadDir, path.basename(url));
+  const name = path.basename(url);
+  const file = path.join(productUploadDir, name);
   await fsp.unlink(file).catch(() => {});
+  await query('DELETE FROM media_files WHERE filename = ?', [name]).catch(() => {});
 }
 
 /* ---------------- Dashboard ---------------- */

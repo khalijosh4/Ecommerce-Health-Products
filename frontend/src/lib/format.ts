@@ -22,6 +22,14 @@ export function formatPhone(p: string | null | undefined): string {
   return p.startsWith('254') ? `0${p.slice(3)}` : p;
 }
 
+/** Route stored /uploads/products/... image URLs through /api/media/... (always proxied with /api). */
+export function mediaUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const pathname = /^https?:\/\//i.test(url) ? new URL(url).pathname : url;
+  const match = /^\/uploads\/products\/([A-Za-z0-9._-]+)$/.exec(pathname);
+  return match ? `/api/media/${match[1]}` : url;
+}
+
 export const STORE = {
   name: import.meta.env.VITE_STORE_NAME || 'Mzima Wellness',
   tagline: import.meta.env.VITE_STORE_TAGLINE || 'Everyday wellness, delivered across Kenya',

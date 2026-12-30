@@ -14,6 +14,7 @@ import accountRoutes from './routes/account.js';
 import orderRoutes from './routes/orders.js';
 import paymentRoutes from './routes/payments.js';
 import adminRoutes, { uploadRoot } from './routes/admin.js';
+import mediaRoutes from './routes/media.js';
 import setupRoutes from './routes/setup.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 
@@ -63,6 +64,7 @@ export function createApp() {
   app.use('/api', orderRoutes);
   app.use('/api', paymentRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/media', mediaRoutes);
   app.use('/api', notFoundHandler);
 
   app.use(
