@@ -42,7 +42,7 @@ export default function ProductCard({ product }: { product: Product }) {
               toast.success(`${product.name} added to your bag`);
             }}
           >
-            Add to bag
+            Shop Now
           </button>
         )}
       </div>

@@ -86,7 +86,7 @@ export default function CartDrawer() {
                   navigate('/checkout');
                 }}
               >
-                Checkout
+                Proceeed To Payment
               </button>
               <button
                 className="btn btn-ghost btn-block"
