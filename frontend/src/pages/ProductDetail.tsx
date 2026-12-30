@@ -126,7 +126,7 @@ export default function ProductDetail() {
                 cart.open();
               }}
             >
-              {!product.inStock ? 'Sold out' : !canAdd ? 'All stock in your bag' : 'Add to bag'}
+              {!product.inStock ? 'Sold out' : !canAdd ? 'All stock in your bag' : 'Shop Now'}
             </button>
             <button className={`btn btn-outline btn-lg icon-only ${saved ? 'saved' : ''}`} onClick={() => wishlist.toggle(product.id)} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}>
               <HeartIcon filled={saved} />
