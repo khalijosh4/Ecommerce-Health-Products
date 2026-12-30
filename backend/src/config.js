@@ -46,6 +46,12 @@ export const config = {
   cookieSecure: bool('COOKIE_SECURE', isProduction),
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
+  backblaze: {
+    endpoint: (process.env.B2_ENDPOINT || '').trim(),
+    bucket: (process.env.B2_BUCKET || '').trim(),
+    keyId: (process.env.B2_KEY_ID || '').trim(),
+    applicationKey: (process.env.B2_APPLICATION_KEY || '').trim(),
+  },
   store: {
     name: process.env.STORE_NAME || 'Mzima Wellness',
     email: process.env.STORE_EMAIL || '',
@@ -70,6 +76,16 @@ export const config = {
     accountReference: process.env.TRANZIT_ACCOUNT_REFERENCE || '',
   },
 };
+
+/** True when images should go to Backblaze. Half-filled settings are a mistake, so say which are missing. */
+export function backblazeConfigured() {
+  const names = { endpoint: 'B2_ENDPOINT', bucket: 'B2_BUCKET', keyId: 'B2_KEY_ID', applicationKey: 'B2_APPLICATION_KEY' };
+  const missing = Object.keys(names).filter((k) => !config.backblaze[k]);
+  if (missing.length && missing.length < 4) {
+    console.error(`Images: Backblaze is OFF, missing ${missing.map((k) => names[k]).join(', ')}`);
+  }
+  return missing.length === 0;
+}
 
 /** True when there is a token and a complete receiver to send the money to. */
 export function tranzitConfigured() {
