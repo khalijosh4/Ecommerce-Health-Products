@@ -66,11 +66,15 @@ cp .env.example .env
 
 ```bash
 npm run setup:db
-npm run create-admin -- --email you@yourstore.co.ke --password "Your-Strong-Passw0rd" --first Jane --last Doe
 ```
 
 - `setup:db` runs the migrations, then seeds the **47 counties** (with placeholder delivery fees), the **4 categories** and **16 sample products**. It is safe to run again: products are only seeded into an empty table.
-- `create-admin` creates (or promotes) an admin. Add `--role staff` to create a staff account instead.
+- **First admin.** While the store has no admin, the server prints a one-time setup code in its log each time it starts. Open `/setup` on the site, enter the code and choose the admin's email and password (at least 10 characters, with letters and numbers). The code stops working once an admin exists or the server restarts, so nobody without access to the server log can claim the store. To do it without the page, send `code`, `firstName`, `lastName`, `email` and `password` to `POST /api/setup/admin`.
+- To add another admin, or reset a lost admin password, run `create-admin`. Add `--role staff` for a staff account:
+
+```bash
+npm run create-admin -- --email you@yourstore.co.ke --password "Your-Strong-Passw0rd" --first Jane --last Doe
+```
 
 ## 5. Run
 
