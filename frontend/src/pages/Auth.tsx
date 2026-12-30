@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
 // logo image used from public assets
-import { TextInput } from '../components/ui';
+import { PageLoader, TextInput } from '../components/ui';
+import type { User } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { STORE, useDocumentTitle } from '../lib/format';
@@ -260,6 +261,76 @@ export function Register() {
           Sign in
         </Link>
       </p>
+    </AuthShell>
+  );
+}
+
+/** One-time page: creates the first admin with the setup code from the server log. */
+export function FirstAdminSetup() {
+  useDocumentTitle('Store setup');
+  const { setUser } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [needed, setNeeded] = useState<boolean | null>(null);
+  const [form, setForm] = useState({ code: '', firstName: '', lastName: '', email: 'admin@mzimawellness.co.ke', password: '', confirm: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<{ needed: boolean }>('/setup')
+      .then((r) => setNeeded(r.needed))
+      .catch((err) => {
+        setFormError(errorMessage(err));
+        setNeeded(true);
+      });
+  }, []);
+
+  if (needed === null) return <PageLoader />;
+  if (!needed) return <Navigate to="/login" replace />;
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrors({});
+    setFormError('');
+    if (form.password !== form.confirm) {
+      setErrors({ confirm: 'Passwords do not match.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const { confirm: _confirm, ...payload } = form;
+      void _confirm;
+      const r = await api.post<{ user: User }>('/setup/admin', payload);
+      setUser(r.user);
+      toast.success('Your admin account is ready.');
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.fields.length) setErrors(err.fieldMap());
+      setFormError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Set up your store" subtitle="Create the first admin account. This page works only once.">
+      <form onSubmit={submit} className="form" noValidate>
+        {formError && <div className="alert alert-error">{formError}</div>}
+        <TextInput label="Setup code" autoComplete="off" hint="Shown in the server log when the store starts." value={form.code} error={errors.code} onChange={set('code')} />
+        <div className="form-row">
+          <TextInput label="First name" autoComplete="given-name" value={form.firstName} error={errors.firstName} onChange={set('firstName')} />
+          <TextInput label="Last name" autoComplete="family-name" value={form.lastName} error={errors.lastName} onChange={set('lastName')} />
+        </div>
+        <TextInput label="Email" type="email" autoComplete="email" value={form.email} error={errors.email} onChange={set('email')} />
+        <TextInput label="Password" type="password" autoComplete="new-password" hint="At least 10 characters, with a letter and a number." value={form.password} error={errors.password} onChange={set('password')} />
+        <TextInput label="Confirm password" type="password" autoComplete="new-password" value={form.confirm} error={errors.confirm} onChange={set('confirm')} />
+        <button className="btn btn-primary btn-block btn-lg" disabled={busy}>
+          {busy ? 'Creating admin…' : 'Create admin'}
+        </button>
+      </form>
     </AuthShell>
   );
 }

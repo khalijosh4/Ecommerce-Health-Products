@@ -16,7 +16,7 @@
     "create-admin": "node scripts/create-admin.js",
     "setup": "npm run migrate && npm run seed",
     "test": "node --test \"tests/*.test.js\"",
-    "test:unit": "node --test tests/payments.unit.test.js"
+    "test:unit": "node --test \"tests/*.unit.test.js\""
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

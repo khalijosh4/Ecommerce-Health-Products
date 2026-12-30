@@ -1,6 +1,7 @@
 import { config, tranzitConfigured, tranzitTestMode } from './config.js';
 import { createApp } from './app.js';
 import { pool, withTransaction } from './db.js';
+import { firstAdminSetup } from './routes/setup.js';
 import { restockOrder } from './services/orders.js';
 
 const UNPAID_EXPIRY_MINUTES = Number(process.env.UNPAID_ORDER_EXPIRY_MINUTES || 60);
@@ -53,6 +54,16 @@ const server = app.listen(config.port, () => {
   else if (config.mpesa.simulate) console.log('M-Pesa: NOT configured – SIMULATION mode (development only)');
   else console.log('M-Pesa: NOT configured – customers can only use cash on delivery');
 });
+
+firstAdminSetup
+  .issueCode()
+  .then((code) => {
+    if (!code) return;
+    console.log('This store has no admin yet. Create the first one:');
+    console.log(`  Page:       ${config.isProduction ? config.corsOrigins[0] : 'http://localhost:6060'}/setup`);
+    console.log(`  Setup code: ${code}  (works once; keep it private)`);
+  })
+  .catch((err) => console.error('Could not check for a first admin:', err.message));
 
 const timer = setInterval(expireUnpaidOrders, 5 * 60 * 1000);
 timer.unref();
