@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+﻿import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Category, County, OrderSummary, Pagination as PageInfo, Role } from '../api/types';
@@ -25,7 +25,7 @@ export function Categories() {
   }, []);
 
   const remove = async (c: Category) => {
-    if (!window.confirm(`Delete category “${c.name}”?`)) return;
+    if (!window.confirm(`Delete category â€œ${c.name}â€?`)) return;
     try {
       await api.del(`/admin/categories/${c.id}`);
       toast.success('Category deleted');
@@ -145,7 +145,7 @@ function CategoryModal({ category, onClose, onSaved }: { category: Category | nu
             Cancel
           </button>
           <button className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Savingâ€¦' : 'Save'}
           </button>
         </div>
       </form>
@@ -349,7 +349,7 @@ function CreateUserModal({ onClose, onSaved }: { onClose: () => void; onSaved: (
             Cancel
           </button>
           <button className="btn btn-primary" disabled={busy}>
-            {busy ? 'Creating…' : 'Create user'}
+            {busy ? 'Creatingâ€¦' : 'Create user'}
           </button>
         </div>
       </form>
@@ -392,7 +392,7 @@ function ResetUserPasswordModal({ userId, name, onClose }: { userId: number; nam
         <TextInput label="Confirm password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</button>
+          <button className="btn btn-primary" disabled={busy}>{busy ? 'Savingâ€¦' : 'Reset password'}</button>
         </div>
       </form>
     </Modal>
@@ -448,7 +448,7 @@ export function CustomerDetail() {
     <div className="stack">
       <div>
         <Link to="/admin/customers" className="muted small">
-          ← Customers
+          â† Customers
         </Link>
         <h1 className="admin-title">
           {c.firstName} {c.lastName}
@@ -562,7 +562,7 @@ export function Delivery() {
   const toast = useToast();
   const [counties, setCounties] = useState<County[] | null>(null);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<County | null>(null);
+  const [editing, setEditing] = useState<County | 'new' | null>(null);
   const isAdmin = user?.role === 'admin';
   const load = () =>
     api
@@ -578,49 +578,64 @@ export function Delivery() {
 
   return (
     <div className="stack">
-      <h1 className="admin-title">Delivery fees</h1>
-      <p className="muted">Fees are charged per order based on the delivery county. {!isAdmin && 'Only admins can change them.'}</p>
-      <section className="card flush">
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>County</th>
-                <th className="num">Fee</th>
-                <th className="num">Est. days</th>
-                <th>Status</th>
-                {isAdmin && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {counties.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.name}</td>
-                  <td className="num">{formatKES(c.deliveryFee)}</td>
-                  <td className="num">
-                    {c.estDaysMin}–{c.estDaysMax}
-                  </td>
-                  <td>{c.isActive ? <span className="tag tag-green">Delivering</span> : <span className="tag tag-muted">Paused</span>}</td>
-                  {isAdmin && (
-                    <td className="actions">
-                      <button className="link-btn" onClick={() => setEditing(c)}>
-                        Edit
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="row-between">
+        <div>
+          <h1 className="admin-title">Delivery fees</h1>
+          <p className="muted">Fees are charged per order based on the delivery county. {!isAdmin && 'Only admins can change them.'}</p>
         </div>
+        {isAdmin && (
+          <button className="btn btn-primary" onClick={() => setEditing('new')}>
+            + Add county
+          </button>
+        )}
+      </div>
+      <section className="card flush">
+        {counties.length === 0 ? (
+          <div className="pad">
+            <EmptyState title="No delivery counties yet" text="Add the counties/areas you deliver to so customers can place orders." />
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>County</th>
+                  <th className="num">Fee</th>
+                  <th className="num">Est. days</th>
+                  <th>Status</th>
+                  {isAdmin && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {counties.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.name}</td>
+                    <td className="num">{formatKES(c.deliveryFee)}</td>
+                    <td className="num">
+                      {c.estDaysMin}-{c.estDaysMax}
+                    </td>
+                    <td>{c.isActive ? <span className="tag tag-green">Delivering</span> : <span className="tag tag-muted">Paused</span>}</td>
+                    {isAdmin && (
+                      <td className="actions">
+                        <button className="link-btn" onClick={() => setEditing(c)}>
+                          Edit
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
       {editing && (
         <CountyModal
-          county={editing}
+          county={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            toast.success('Delivery settings saved');
+            toast.success(editing === 'new' ? 'County added' : 'Delivery settings saved');
             load();
           }}
         />
@@ -629,26 +644,45 @@ export function Delivery() {
   );
 }
 
-function CountyModal({ county, onClose, onSaved }: { county: County; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ deliveryFee: String(county.deliveryFee), estDaysMin: String(county.estDaysMin), estDaysMax: String(county.estDaysMax), isActive: county.isActive ?? true });
+function CountyModal({ county, onClose, onSaved }: { county: County | null; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    name: county?.name ?? '',
+    deliveryFee: String(county?.deliveryFee ?? ''),
+    estDaysMin: String(county?.estDaysMin ?? 1),
+    estDaysMax: String(county?.estDaysMax ?? 3),
+    isActive: county?.isActive ?? true,
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErrors({});
+    setFormError('');
     try {
-      await api.put(`/admin/delivery/counties/${county.id}`, { ...form, deliveryFee: Number(form.deliveryFee), estDaysMin: Number(form.estDaysMin), estDaysMax: Number(form.estDaysMax) });
+      const body = {
+        name: form.name.trim(),
+        deliveryFee: Number(form.deliveryFee),
+        estDaysMin: Number(form.estDaysMin),
+        estDaysMax: Number(form.estDaysMax),
+        isActive: form.isActive,
+      };
+      if (county) await api.put(`/admin/delivery/counties/${county.id}`, body);
+      else await api.post('/admin/delivery/counties', body);
       onSaved();
     } catch (err) {
-      setErrors(err instanceof ApiError && err.fields.length ? err.fieldMap() : { deliveryFee: errorMessage(err) });
+      if (err instanceof ApiError && err.fields.length) setErrors(err.fieldMap());
+      else setFormError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal title={`Delivery — ${county.name}`} onClose={onClose}>
+    <Modal title={county ? `Delivery - ${county.name}` : 'Add county'} onClose={onClose}>
       <form className="form" onSubmit={submit} noValidate>
+        {formError && <div className="alert alert-error">{formError}</div>}
+        {!county && <TextInput label="County name" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
         <TextInput label="Delivery fee (KES)" type="number" min={0} value={form.deliveryFee} error={errors.deliveryFee} onChange={(e) => setForm({ ...form, deliveryFee: e.target.value })} />
         <div className="form-row">
           <TextInput label="Min days" type="number" min={0} value={form.estDaysMin} error={errors.estDaysMin} onChange={(e) => setForm({ ...form, estDaysMin: e.target.value })} />
@@ -662,14 +696,13 @@ function CountyModal({ county, onClose, onSaved }: { county: County; onClose: ()
             Cancel
           </button>
           <button className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving...' : 'Save'}
           </button>
         </div>
       </form>
     </Modal>
   );
 }
-
 /* ---------------- Audit log ---------------- */
 
 interface LogRow {
@@ -787,3 +820,4 @@ export function AuditLogs() {
     </div>
   );
 }
+

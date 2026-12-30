@@ -738,6 +738,30 @@ router.get('/delivery/counties', async (req, res) => {
   });
 });
 
+router.post('/delivery/counties', requireAdmin, async (req, res) => {
+  const d = z
+    .object({
+      name: z.string().trim().min(2).max(80),
+      deliveryFee: z.coerce.number().min(0).max(100000),
+      estDaysMin: z.coerce.number().int().min(0).max(60),
+      estDaysMax: z.coerce.number().int().min(0).max(60),
+      isActive: z.boolean().default(true),
+    })
+    .refine((v) => v.estDaysMax >= v.estDaysMin, { message: 'Max days must be >= min days.', path: ['estDaysMax'] })
+    .parse(req.body);
+  try {
+    const r = await query(
+      'INSERT INTO delivery_counties (name, delivery_fee, est_days_min, est_days_max, is_active) VALUES (?, ?, ?, ?, ?)',
+      [d.name, d.deliveryFee, d.estDaysMin, d.estDaysMax, d.isActive ? 1 : 0]
+    );
+    await audit(req, 'delivery.create', 'county', r.insertId, d);
+    res.status(201).json({ id: r.insertId });
+  } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY') throw conflict('A county with this name already exists.');
+    throw err;
+  }
+});
+
 router.put('/delivery/counties/:id', requireAdmin, async (req, res) => {
   const { id } = idParam.parse(req.params);
   const d = z
