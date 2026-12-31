@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../api/client';
-import type { Address, OrderDetail, QuoteProblem } from '../api/types';
-import AddressForm from '../components/AddressForm';
+import type { County, OrderDetail, QuoteProblem } from '../api/types';
 import { CashIcon, PhoneIcon } from '../components/Icons';
 import MpesaPay from '../components/MpesaPay';
-import { PageLoader, ProductImage, TextArea } from '../components/ui';
-import { useAuth } from '../context/AuthContext';
+import { PageLoader, ProductImage, Select, TextArea, TextInput } from '../components/ui';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { formatKES, formatPhone, useDocumentTitle } from '../lib/format';
@@ -14,15 +12,21 @@ import { useCartQuote } from './Cart';
 
 export default function Checkout() {
   useDocumentTitle('Checkout');
-  const { user } = useAuth();
   const cart = useCart();
   const toast = useToast();
-  const navigate = useNavigate();
   const quoteProblems = useCartQuote();
 
-  const [addresses, setAddresses] = useState<Address[] | null>(null);
-  const [addressId, setAddressId] = useState<number | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [counties, setCounties] = useState<County[] | null>(null);
+  const [form, setForm] = useState({
+    firstName: '',
+    lastName: '',
+    phone: '',
+    email: '',
+    countyId: '',
+    town: '',
+    street: '',
+    landmark: '',
+  });
   const [method, setMethod] = useState<'mpesa' | 'cod'>('mpesa');
   const [mpesaAvailable, setMpesaAvailable] = useState(true);
   const [note, setNote] = useState('');
@@ -30,16 +34,14 @@ export default function Checkout() {
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<QuoteProblem[]>([]);
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [paid, setPaid] = useState(false);
 
   useEffect(() => {
     api
-      .get<{ addresses: Address[] }>('/account/addresses')
-      .then((r) => {
-        setAddresses(r.addresses);
-        setAddressId(r.addresses.find((a) => a.isDefault)?.id ?? r.addresses[0]?.id ?? null);
-        setAdding(r.addresses.length === 0);
-      })
-      .catch(() => setAddresses([]));
+      .get<{ counties: County[] }>('/delivery/counties')
+      .then((r) => setCounties(r.counties))
+      .catch(() => setCounties([]));
     api
       .get<{ available: boolean }>('/payments/mpesa/config')
       .then((r) => {
@@ -49,36 +51,51 @@ export default function Checkout() {
       .catch(() => undefined);
   }, []);
 
-  if (!order && cart.lines.length === 0) return <Navigate to="/cart" replace />;
-  if (addresses === null) return <PageLoader />;
-
-  const address = addresses.find((a) => a.id === addressId) ?? null;
-  const deliveryFee = address?.deliveryFee ?? 0;
+  const selectedCounty = useMemo(
+    () => (counties ?? []).find((c) => String(c.id) === form.countyId) ?? null,
+    [counties, form.countyId]
+  );
+  const deliveryFee = selectedCounty?.deliveryFee ?? 0;
   const allProblems = problems.length ? problems : quoteProblems;
 
+  if (!order && cart.lines.length === 0) return <Navigate to="/cart" replace />;
+  if (counties === null) return <PageLoader />;
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
   const placeOrder = async () => {
-    if (!address) {
-      setError('Please add or choose a delivery address.');
-      return;
-    }
-    setPlacing(true);
     setError('');
     setProblems([]);
+    if (!form.firstName.trim() || !form.lastName.trim()) return setError('Please enter your first and last name.');
+    if (!form.phone.trim()) return setError('Please enter your phone number.');
+    if (!form.countyId) return setError('Please select your delivery county.');
+    if (!form.town.trim() || !form.street.trim()) return setError('Please enter your town and street/address.');
+
+    setPlacing(true);
     try {
-      const r = await api.post<{ order: OrderDetail }>('/orders', {
+      const r = await api.post<{ order: OrderDetail; guestToken: string | null }>('/orders', {
         items: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
-        addressId: address.id,
+        guest: {
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          phone: form.phone.trim(),
+          email: form.email.trim() || undefined,
+          countyId: Number(form.countyId),
+          town: form.town.trim(),
+          street: form.street.trim(),
+          landmark: form.landmark.trim() || undefined,
+        },
         paymentMethod: method,
         note: note.trim() || null,
       });
       cart.clear();
+      setOrder(r.order);
+      setGuestToken(r.guestToken ?? null);
       if (method === 'cod') {
-        toast.success('Order placed! We’ll be in touch about delivery.');
-        navigate(`/account/orders/${r.order.orderNumber}?placed=1`, { replace: true });
-      } else {
-        setOrder(r.order);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast.success('Order placed! We will contact you about delivery.');
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof ApiError && Array.isArray(err.details)) setProblems(err.details as QuoteProblem[]);
       setError(errorMessage(err));
@@ -87,26 +104,52 @@ export default function Checkout() {
     }
   };
 
-  // Order created with M-Pesa: show payment step.
+  // Order placed: M-Pesa payment step or COD confirmation.
   if (order) {
+    if (method === 'mpesa' && !paid) {
+      return (
+        <div className="container section narrow">
+          <h1 className="page-title">Complete your payment</h1>
+          <p className="muted">
+            Your order <strong>{order.orderNumber}</strong> has been received. Pay now to confirm it.
+          </p>
+          <MpesaPay
+            orderNumber={order.orderNumber}
+            amount={order.total}
+            defaultPhone={form.phone}
+            guestToken={guestToken}
+            onPaid={() => {
+              setPaid(true);
+              toast.success('Payment received - thank you!');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+          <p className="muted small center">Keep your order number <strong>{order.orderNumber}</strong> for reference.</p>
+        </div>
+      );
+    }
+
     return (
       <div className="container section narrow">
-        <h1 className="page-title">Complete your payment</h1>
-        <p className="muted">
-          Your order <strong>{order.orderNumber}</strong> has been reserved. Pay now to confirm it.
-        </p>
-        <MpesaPay
-          orderNumber={order.orderNumber}
-          amount={order.total}
-          defaultPhone={address?.phone ?? user?.phone}
-          onPaid={() => {
-            toast.success('Payment received — thank you!');
-            navigate(`/account/orders/${order.orderNumber}?placed=1`, { replace: true });
-          }}
-        />
-        <p className="muted small center">
-          Prefer to pay later? You can complete payment from <Link to={`/account/orders/${order.orderNumber}`}>your order page</Link>. Unpaid orders are released after a while.
-        </p>
+        <div className="card" style={{ padding: 24 }}>
+          <h1 className="page-title" style={{ marginBottom: 8 }}>{paid ? 'Payment received' : 'Order placed'}</h1>
+          <p className="muted" style={{ marginTop: 0 }}>
+            {paid
+              ? `Thank you! Your payment for order ${order.orderNumber} was received.`
+              : `Thank you! Your order ${order.orderNumber} has been placed. We will contact you about delivery.`}
+          </p>
+          <div className="stack" style={{ gap: 8 }}>
+            <p><strong>Order number:</strong> {order.orderNumber}</p>
+            <p><strong>Name:</strong> {order.shipping?.recipient || `${form.firstName} ${form.lastName}`}</p>
+            <p><strong>Phone:</strong> {formatPhone(order.shipping?.phone || form.phone)}</p>
+            <p><strong>Delivery to:</strong> {[order.shipping?.street, order.shipping?.town, order.shipping?.county].filter(Boolean).join(', ')}</p>
+            <p><strong>Total:</strong> {formatKES(order.total)}</p>
+            <p><strong>Payment:</strong> {paid ? 'M-Pesa (paid)' : method === 'cod' ? 'Cash on delivery' : 'M-Pesa'}</p>
+          </div>
+          <div style={{ marginTop: 20 }}>
+            <Link to="/shop" className="btn btn-primary">Continue shopping</Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -118,50 +161,47 @@ export default function Checkout() {
         <div className="checkout-steps">
           <section className="card checkout-step">
             <h2>
-              <span className="step-num">1</span> Delivery address
+              <span className="step-num">1</span> Your details
             </h2>
-            {addresses.length > 0 && !adding && (
-              <div className="address-options">
-                {addresses.map((a) => (
-                  <label key={a.id} className={`address-option ${a.id === addressId ? 'selected' : ''}`}>
-                    <input type="radio" name="address" checked={a.id === addressId} onChange={() => setAddressId(a.id)} />
-                    <div>
-                      <strong>
-                        {a.recipientName} {a.label && <span className="tag tag-muted">{a.label}</span>}
-                      </strong>
-                      <span>
-                        {a.street}, {a.town}, {a.county}
-                      </span>
-                      <span className="muted small">
-                        {formatPhone(a.phone)} · Delivery {formatKES(a.deliveryFee ?? 0)}
-                      </span>
-                    </div>
-                  </label>
-                ))}
-                <button className="link-btn" onClick={() => setAdding(true)}>
-                  + Add a new address
-                </button>
-              </div>
-            )}
-            {adding && (
-              <AddressForm
-                defaultName={user ? `${user.firstName} ${user.lastName}` : ''}
-                defaultPhone={user?.phone}
-                submitLabel="Use this address"
-                onCancel={addresses.length ? () => setAdding(false) : undefined}
-                onSaved={(list) => {
-                  setAddresses(list);
-                  const newest = [...list].sort((a, b) => b.id - a.id)[0];
-                  setAddressId(newest?.id ?? null);
-                  setAdding(false);
-                }}
-              />
+            <p className="muted small" style={{ marginTop: -4, marginBottom: 12 }}>No account needed — just your contact and delivery details.</p>
+            <div className="form-row">
+              <TextInput label="First name" value={form.firstName} onChange={set('firstName')} autoComplete="given-name" required />
+              <TextInput label="Last name" value={form.lastName} onChange={set('lastName')} autoComplete="family-name" required />
+            </div>
+            <div className="form-row">
+              <TextInput label="Phone number" type="tel" placeholder="0712 345 678" value={form.phone} onChange={set('phone')} autoComplete="tel" required />
+              <TextInput label="Email (optional)" type="email" value={form.email} onChange={set('email')} autoComplete="email" />
+            </div>
+          </section>
+
+          <section className="card checkout-step">
+            <h2>
+              <span className="step-num">2</span> Delivery address
+            </h2>
+            {counties.length === 0 ? (
+              <div className="alert alert-error">Delivery areas are not set up yet. Please contact us to place your order.</div>
+            ) : (
+              <>
+                <Select label="County" value={form.countyId} onChange={set('countyId')} required>
+                  <option value="">Select county</option>
+                  {counties.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} — {formatKES(c.deliveryFee)} delivery
+                    </option>
+                  ))}
+                </Select>
+                <div className="form-row">
+                  <TextInput label="Town / Area" value={form.town} onChange={set('town')} required />
+                  <TextInput label="Street / Building / Estate" value={form.street} onChange={set('street')} required />
+                </div>
+                <TextInput label="Landmark (optional)" value={form.landmark} onChange={set('landmark')} placeholder="Near..." />
+              </>
             )}
           </section>
 
           <section className="card checkout-step">
             <h2>
-              <span className="step-num">2</span> Payment method
+              <span className="step-num">3</span> Payment method
             </h2>
             <div className="pay-options">
               <label className={`pay-option ${method === 'mpesa' ? 'selected' : ''} ${!mpesaAvailable ? 'disabled' : ''}`}>
@@ -181,7 +221,7 @@ export default function Checkout() {
                 </div>
               </label>
             </div>
-            <TextArea label="Order note (optional)" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery instructions, preferred time…" />
+            <TextArea label="Order note (optional)" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery instructions, preferred time..." />
           </section>
         </div>
 
@@ -210,23 +250,23 @@ export default function Checkout() {
             <span>{formatKES(cart.subtotal)}</span>
           </div>
           <div className="row-between">
-            <span>Delivery {address ? `to ${address.county}` : ''}</span>
-            <span>{address ? formatKES(deliveryFee) : '—'}</span>
+            <span>Delivery {selectedCounty ? `to ${selectedCounty.name}` : ''}</span>
+            <span>{selectedCounty ? formatKES(deliveryFee) : '—'}</span>
           </div>
           <hr />
           <div className="row-between total">
             <span>Total</span>
-            <strong>{formatKES(cart.subtotal + deliveryFee)}</strong>
+            <strong>{formatKES(cart.subtotal + (selectedCounty ? deliveryFee : 0))}</strong>
           </div>
-          <p className="muted small">Final prices and any free-delivery offer are confirmed when you place the order.</p>
+          <p className="muted small">Prices and delivery fee are confirmed when you place the order.</p>
           {error && <div className="alert alert-error">{error}</div>}
           {allProblems.length > 0 && (
             <Link to="/cart" className="btn btn-outline btn-block">
               Review bag
             </Link>
           )}
-          <button className="btn btn-primary btn-block btn-lg" disabled={placing || !address || adding || allProblems.length > 0} onClick={placeOrder}>
-            {placing ? 'Placing order…' : method === 'mpesa' ? 'Place order & pay' : 'Place order'}
+          <button className="btn btn-primary btn-block btn-lg" disabled={placing || allProblems.length > 0 || counties.length === 0} onClick={placeOrder}>
+            {placing ? 'Placing order...' : method === 'mpesa' ? 'Place order & pay' : 'Place order'}
           </button>
         </aside>
       </div>

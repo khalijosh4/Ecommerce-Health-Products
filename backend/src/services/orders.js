@@ -92,7 +92,7 @@ export function mapOrder(o) {
 export async function loadOrderDetail(orderId) {
   const [o] = await query(
     `SELECT o.*, u.first_name AS customer_first, u.last_name AS customer_last, u.email AS customer_email
-     FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?`,
+     FROM orders o LEFT JOIN users u ON u.id = o.user_id WHERE o.id = ?`,
     [orderId]
   );
   if (!o) return null;

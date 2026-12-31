@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { config, tranzitConfigured, tranzitTestMode } from '../config.js';
 import { query } from '../db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { badRequest, HttpError, notFound } from '../middleware/errors.js';
 import { kenyanPhone } from '../utils/helpers.js';
 import { applyPaymentResult } from '../services/payments.js';
@@ -41,11 +41,21 @@ router.get('/payments/mpesa/config', (req, res) => {
 const stkSchema = z.object({
   orderNumber: z.string().trim().max(24),
   phone: kenyanPhone,
+  guestToken: z.string().trim().max(128).optional(),
 });
 
-router.post('/payments/mpesa/stk', requireAuth, stkLimiter, async (req, res) => {
+async function findOrderForPayment(orderNumber, req, guestToken) {
+  const [order] = await query('SELECT * FROM orders WHERE order_number = ?', [orderNumber]);
+  if (!order) throw notFound('Order not found.');
+  if (req.user?.id && order.user_id === req.user.id) return order;
+  if (guestToken && order.guest_token && guestToken.length === order.guest_token.length && crypto.timingSafeEqual(Buffer.from(order.guest_token), Buffer.from(guestToken))) return order;
+  if (order.user_id && !req.user?.id) throw notFound('Order not found.');
+  throw notFound('Order not found.');
+}
+
+router.post('/payments/mpesa/stk', optionalAuth, stkLimiter, async (req, res) => {
   const d = stkSchema.parse(req.body);
-  const [order] = await query('SELECT * FROM orders WHERE order_number = ? AND user_id = ?', [d.orderNumber, req.user.id]);
+  const order = await findOrderForPayment(d.orderNumber, req, d.guestToken);
   if (!order) throw notFound('Order not found.');
   if (order.payment_method !== 'mpesa') throw badRequest('This order is set to cash on delivery.');
   if (order.status === 'cancelled') throw badRequest('This order has been cancelled.');
@@ -121,19 +131,23 @@ router.post('/payments/mpesa/stk', requireAuth, stkLimiter, async (req, res) => 
 });
 
 /** `id` is Tranzit's payment id, or our own request_id if Tranzit's was not known yet. */
-async function ownPayment(checkoutRequestId, userId) {
+async function ownPayment(checkoutRequestId, req, guestToken) {
   const id = z.string().max(100).parse(checkoutRequestId);
   const [p] = await query(
-    `SELECT p.*, o.order_number FROM payments p JOIN orders o ON o.id = p.order_id
-     WHERE (p.checkout_request_id = ? OR p.merchant_request_id = ?) AND o.user_id = ?`,
-    [id, id, userId]
+    `SELECT p.*, o.order_number, o.user_id, o.guest_token FROM payments p JOIN orders o ON o.id = p.order_id
+     WHERE (p.checkout_request_id = ? OR p.merchant_request_id = ?)`,
+    [id, id]
   );
   if (!p) throw notFound('Payment not found.');
+  const isOwner = req.user?.id && p.user_id === req.user.id;
+  const isGuest = guestToken && p.guest_token && guestToken.length === p.guest_token.length && crypto.timingSafeEqual(Buffer.from(p.guest_token), Buffer.from(guestToken));
+  if (!isOwner && !isGuest) throw notFound('Payment not found.');
   return p;
 }
 
-router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req, res) => {
-  let p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+router.get('/payments/mpesa/status/:checkoutRequestId', optionalAuth, async (req, res) => {
+  const guestToken = typeof req.query.guestToken === 'string' ? req.query.guestToken : '';
+  let p = await ownPayment(req.params.checkoutRequestId, req, guestToken);
   const ageSeconds = (Date.now() - new Date(p.created_at).getTime()) / 1000;
 
   const isSimulated = String(p.checkout_request_id).startsWith(SIM_PREFIX);
@@ -151,7 +165,7 @@ router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req,
           resultDesc: q.resultDesc || q.status,
           raw: q.raw,
         });
-        p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+        p = await ownPayment(req.params.checkoutRequestId, req, guestToken);
       }
     } catch (err) {
       console.error('Tranzit payment status check failed:', err.message);
@@ -162,7 +176,7 @@ router.get('/payments/mpesa/status/:checkoutRequestId', requireAuth, async (req,
   // Real ones are only ever resolved by Tranzit (webhook or status check).
   if (p.status === 'pending' && ageSeconds > 180 && isSimulated) {
     await applyPaymentResult(p.checkout_request_id, { success: false, resultCode: 'TIMEOUT', resultDesc: 'Payment request timed out.' });
-    p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+    p = await ownPayment(req.params.checkoutRequestId, req, guestToken);
   }
   res.json({ status: p.status, receipt: p.mpesa_receipt, description: p.result_desc, orderNumber: p.order_number });
 });
@@ -214,9 +228,10 @@ router.post('/webhooks/tranzit', async (req, res) => {
 });
 
 /** Development only: complete a simulated STK push. */
-router.post('/payments/mpesa/simulate/:checkoutRequestId', requireAuth, async (req, res) => {
+router.post('/payments/mpesa/simulate/:checkoutRequestId', optionalAuth, async (req, res) => {
   if (!config.mpesa.simulate) throw notFound('Route not found.');
-  const p = await ownPayment(req.params.checkoutRequestId, req.user.id);
+  const guestToken = typeof req.body?.guestToken === 'string' ? req.body.guestToken : (typeof req.query.guestToken === 'string' ? req.query.guestToken : '');
+  const p = await ownPayment(req.params.checkoutRequestId, req, guestToken);
   if (!p.checkout_request_id?.startsWith(SIM_PREFIX)) throw badRequest('Not a simulated payment.');
   const { outcome } = z.object({ outcome: z.enum(['success', 'fail']) }).parse(req.body);
   await applyPaymentResult(p.checkout_request_id, {
@@ -226,7 +241,7 @@ router.post('/payments/mpesa/simulate/:checkoutRequestId', requireAuth, async (r
     resultCode: outcome === 'success' ? '0' : '1032',
     resultDesc: outcome === 'success' ? 'Simulated payment successful' : 'Request cancelled by user (simulated)',
   });
-  const after = await ownPayment(req.params.checkoutRequestId, req.user.id);
+  const after = await ownPayment(req.params.checkoutRequestId, req, guestToken);
   res.json({ status: after.status, receipt: after.mpesa_receipt });
 });
 

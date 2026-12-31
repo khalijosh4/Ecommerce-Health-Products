@@ -8,12 +8,13 @@ interface Props {
   orderNumber: string;
   amount: number;
   defaultPhone?: string | null;
+  guestToken?: string | null;
   onPaid: () => void;
 }
 
 type Stage = 'form' | 'waiting' | 'failed';
 
-export default function MpesaPay({ orderNumber, amount, defaultPhone, onPaid }: Props) {
+export default function MpesaPay({ orderNumber, amount, defaultPhone, guestToken, onPaid }: Props) {
   const [phone, setPhone] = useState(formatPhone(defaultPhone));
   const [stage, setStage] = useState<Stage>('form');
   const [error, setError] = useState('');
@@ -32,7 +33,7 @@ export default function MpesaPay({ orderNumber, amount, defaultPhone, onPaid }: 
   const poll = (id: string, startedAt: number) => {
     timer.current = window.setTimeout(async () => {
       try {
-        const r = await api.get<{ status: string; description: string | null }>(`/payments/mpesa/status/${encodeURIComponent(id)}`);
+        const r = await api.get<{ status: string; description: string | null }>(`/payments/mpesa/status/${encodeURIComponent(id)}`, guestToken ? { guestToken } : undefined);
         if (r.status === 'paid') {
           stopPolling();
           onPaid();
@@ -60,7 +61,7 @@ export default function MpesaPay({ orderNumber, amount, defaultPhone, onPaid }: 
     setBusy(true);
     setError('');
     try {
-      const r = await api.post<{ checkoutRequestId: string; message: string; simulated?: boolean }>('/payments/mpesa/stk', { orderNumber, phone });
+      const r = await api.post<{ checkoutRequestId: string; message: string; simulated?: boolean }>('/payments/mpesa/stk', { orderNumber, phone, guestToken: guestToken || undefined });
       setCheckoutId(r.checkoutRequestId);
       setSimulated(!!r.simulated);
       setMessage(r.message);
@@ -77,7 +78,7 @@ export default function MpesaPay({ orderNumber, amount, defaultPhone, onPaid }: 
   const simulate = async (outcome: 'success' | 'fail') => {
     if (!checkoutId) return;
     try {
-      await api.post(`/payments/mpesa/simulate/${encodeURIComponent(checkoutId)}`, { outcome });
+      await api.post(`/payments/mpesa/simulate/${encodeURIComponent(checkoutId)}`, { outcome, guestToken: guestToken || undefined });
     } catch (err) {
       setError(errorMessage(err));
     }

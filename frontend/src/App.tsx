@@ -46,8 +46,8 @@ export default function App() {
           <Route path="setup" element={<FirstAdminSetup />} />
           <Route path="delivery" element={<DeliveryInfo />} />
           <Route path="talk-to-doc" element={<TalkToDoc />} />
+          <Route path="checkout" element={<Checkout />} />
           <Route element={<RequireAuth />}>
-            <Route path="checkout" element={<Checkout />} />
             <Route path="account/orders/:orderNumber/receipt" element={<Receipt />} />
             <Route path="account" element={<AccountLayout />}>
               <Route index element={<Profile />} />
