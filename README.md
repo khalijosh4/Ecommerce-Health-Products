@@ -101,7 +101,7 @@ The app always listens on **port 3000**. A `PORT` variable is ignored, so leave 
 
 Put the server behind HTTPS (for example nginx, Caddy, or a platform such as Render or Railway). In production:
 - set `NODE_ENV=production`, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://your-domain`, and `TRUST_PROXY=true` if you're behind a proxy
-- make sure `backend/uploads/` is on persistent storage (product images live there)
+- keep product images on **Backblaze B2**: create a *private* bucket and an application key limited to that bucket with read and write access, then set `B2_ENDPOINT`, `B2_BUCKET`, `B2_KEY_ID` and `B2_APPLICATION_KEY`. Uploads then go to the bucket automatically, older images saved in MySQL are copied over at startup, and `backend/uploads/` is only a cache. Without these settings, put `backend/uploads/` on persistent storage
 - back up the MySQL database regularly
 
 ## 6. M-Pesa (STK Push through Tranzit)
